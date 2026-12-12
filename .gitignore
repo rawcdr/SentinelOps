@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+*.local
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+credentials*.json
+*secret*
+
+# Raw / Large Datasets & Model Artifacts (never commit)
+peripherals/
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/benchmarks/*
+!data/benchmarks/.gitkeep
+*.parquet
+*.zip
+*.tar.gz
+*.tgz
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.onnx
+*.npz
+
+# Logs & OS
+*.log
+logs/
+.DS_Store
+Thumbs.db

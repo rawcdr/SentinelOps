@@ -1,0 +1,61 @@
+{
+  "title": "SentinelOps Telemetry & Ingestion Infrastructure",
+  "uid": "sentinelops-ingestion-infra",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Ingestion Rate by Signal",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (signal) (rate(sentinelops_ingestion_events_total{outcome=\"published\"}[1m]))",
+          "legendFormat": "{{signal}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Ingestion Failures & Quarantined Events",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (signal) (rate(sentinelops_ingestion_events_total{outcome=\"quarantined\"}[1m]))",
+          "legendFormat": "{{signal}} quarantined"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Ingestion Batch Latency p95 (s)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, signal) (rate(sentinelops_ingestion_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{signal}} p95"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "NATS JetStream Connections & Stream Bytes",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "gnatsd_varz_connections",
+          "legendFormat": "NATS connections"
+        },
+        {
+          "expr": "gnatsd_jetstream_server_total_bytes",
+          "legendFormat": "JetStream bytes"
+        }
+      ]
+    }
+  ]
+}

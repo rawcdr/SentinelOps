@@ -99,6 +99,7 @@ services:
       - "4317:4317"
       - "4318:4318"
       - "8889:8889"
+      - "13133:13133"
     volumes:
       - ./infrastructure/otel/otel-collector-config.yaml:/etc/otelcol/otel-collector-config.yaml:ro
     restart: unless-stopped
@@ -168,6 +169,8 @@ services:
       - "${GRAFANA_PORT:-3000}:3000"
     volumes:
       - ./infrastructure/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./infrastructure/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./infrastructure/grafana/dashboards:/etc/grafana/provisioning/dashboards/json:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
@@ -178,6 +181,33 @@ services:
       resources:
         limits:
           memory: 384M
+
+  nats-exporter:
+    image: natsio/prometheus-nats-exporter:0.16.0
+    container_name: sentinelops-nats-exporter
+    profiles: ["exporters", "full"]
+    command: ["-varz", "-jsz=all", "http://nats:8222"]
+    ports:
+      - "7777:7777"
+    depends_on:
+      - nats
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: sentinelops-node-exporter
+    profiles: ["exporters"]
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
 
 volumes:
   postgres_data:

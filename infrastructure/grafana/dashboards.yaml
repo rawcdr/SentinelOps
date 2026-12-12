@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: sentinelops-infra
+    orgId: 1
+    folder: SentinelOps Infrastructure
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

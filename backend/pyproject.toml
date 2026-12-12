@@ -1,3 +1,10 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
 [project]
 name = "sentinelops-backend"
 version = "0.1.0"
@@ -7,7 +14,11 @@ dependencies = [
     "alembic==1.14.0",
     "fastapi==0.115.6",
     "httpx==0.28.1",
+    "nats-py==2.9.0",
     "opentelemetry-api==1.29.0",
+    "opentelemetry-exporter-otlp-proto-http==1.29.0",
+    "opentelemetry-instrumentation-fastapi==0.50b0",
+    "opentelemetry-instrumentation-httpx==0.50b0",
     "opentelemetry-sdk==1.29.0",
     "prometheus-client==0.21.1",
     "psutil==6.1.1",
@@ -53,11 +64,15 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM"]
 
 [tool.mypy]
 python_version = "3.12"
+mypy_path = [".."]
 strict = true
 warn_return_any = true
 warn_unused_configs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*", "psutil", "psutil.*"]
+module = ["pyarrow", "pyarrow.*", "psutil", "psutil.*", "yaml", "yaml.*", "nats", "nats.*"]
 ignore_missing_imports = true
+
+[project.scripts]
+sentinelops = "app.telemetry.replay.cli:main"

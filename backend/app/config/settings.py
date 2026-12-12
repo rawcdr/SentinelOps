@@ -55,6 +55,30 @@ class Settings(BaseSettings):
         description="OpenTelemetry OTLP gRPC collector endpoint.",
     )
 
+    # Phase 02: Ingestion, NATS JetStream, Replay & Rate Limiting
+    ingestion_api_key: str | None = Field(
+        default=None,
+        description="API key required on protected ingestion and replay routes (from env).",
+    )
+    require_ingestion_auth: bool = Field(
+        default=True,
+        description="Enforce API key authentication on protected ingestion/replay endpoints.",
+    )
+    ingestion_max_batch_size: int = Field(default=1000, ge=1, le=5000)
+    ingestion_max_payload_bytes: int = Field(default=2_097_152, ge=1024, le=10_485_760)
+    ingestion_rate_limit_rpm: int = Field(default=600, ge=1, le=100_000)
+    nats_enabled: bool = Field(
+        default=True,
+        description="Attempt NATS JetStream publishing when True; use bounded fallback only when False.",
+    )
+    nats_stream_name: str = Field(default="SENTINELOPS_TELEMETRY")
+    nats_dlq_stream_name: str = Field(default="SENTINELOPS_TELEMETRY_DLQ")
+    nats_connect_timeout_s: float = Field(default=3.0, gt=0.1, le=30.0)
+    nats_max_deliver: int = Field(default=3, ge=1, le=20)
+    idempotency_cache_size: int = Field(default=10_000, ge=100, le=500_000)
+    in_memory_buffer_limit: int = Field(default=5_000, ge=100, le=100_000)
+    replay_max_rate_rps: float = Field(default=500.0, gt=0.0, le=10_000.0)
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

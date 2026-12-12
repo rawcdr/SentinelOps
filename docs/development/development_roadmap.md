@@ -2,8 +2,8 @@
 
 | Phase | Name | Key Deliverables | Primary Dependencies | Acceptance Criteria |
 | --- | --- | --- | --- | --- |
-| **Phase 00** | Project Foundation | Repo structure, `uv` backend `/health`, React/TS/Vite scaffold, Compose profiles, CI, docs, dataset manifest, `metrics/` policy | Local Python 3.12, Node.js, Docker Compose | Health endpoint passes tests, frontend builds, Compose validates, Phase 00 metrics recorded |
-| **Phase 01** | Data Foundation | Dataset adapters for Loghub, RCAEval RE2, AIOps2020, AIOpsArena; canonical sample schemas in `data/processed/` | Phase 00 + `peripherals/` | Adapters parse verified samples without modifying `peripherals/` |
+| **Phase 00** | Project Foundation (Done) | Repo structure, `uv` backend `/health`, React/TS/Vite scaffold, Compose profiles, CI, docs, dataset manifest, `metrics/` policy | Local Python 3.12, Node.js, Docker Compose | Health endpoint passes tests, frontend builds, Compose validates, Phase 00 metrics recorded |
+| **Phase 01** | Data Foundation (Done) | Canonical Pydantic v2 schemas, 8 streaming adapters, UTC normalizers, `DataQualityTracker`, Parquet/JSONL writers, benchmark manifests, `/api/v1/datasets` API | Phase 00 + `peripherals/` | All 16 unit/integration tests pass; bounded sample outputs & Phase 01 metrics recorded without modifying `peripherals/` |
 | **Phase 02** | Telemetry & Ingestion | FastAPI ingestion endpoints, OTel instrumentation, NATS JetStream publishers/consumers, dedup/idempotency | Phase 01 + `messaging` profile | Events persist idempotently; queue retries & DLQ verified |
 | **Phase 03** | Detection & Correlation | Rule-based, statistical, and ML anomaly detectors; event correlation; offline Ollama resilience | Phase 02 | Detection runs with Ollama stopped; FPR/FNR/latency recorded |
 | **Phase 04** | Incident Management | PostgreSQL schemas/Alembic migrations, incident lifecycle, severity, evidence links, service registry | Phase 03 + `core` DB | Duplicate alerts correlate to single incident; migrations pass |

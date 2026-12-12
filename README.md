@@ -1,7 +1,7 @@
 # SentinelOps — Autonomous SRE Incident Commander
 
-> **Current Status:** Phase 00 — Project Foundation, Architecture & Codebase Setup.  
-> This is a greenfield modular foundation; detection, multi-agent RCA, policy-gated remediation, and recovery verification are planned for Phases 01–11 and are **not** yet implemented or production-ready.
+> **Current Status:** Phase 01 — Data Foundation & Dataset Engineering Complete.  
+> Phase 00 (project foundation) and Phase 01 (canonical schemas, streaming adapters, quality validation, benchmark manifests, and Dataset Registry API) are implemented. Detection, multi-agent RCA, policy-gated remediation, and recovery verification are planned for Phases 02–11 and are **not** yet implemented or production-ready.
 
 ## Overview
 
@@ -70,7 +70,13 @@ cd backend
 uv sync --python 3.12
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-Verify `GET http://127.0.0.1:8000/health`.
+Verify `GET http://127.0.0.1:8000/health` and Dataset Registry endpoints (`GET /api/v1/datasets`, `/api/v1/datasets/{id}/statistics`, `/api/v1/datasets/{id}/validation`, `/api/v1/datasets/{id}/preview`).
+
+To regenerate bounded Phase 01 processed samples and benchmark manifests:
+```powershell
+cd backend
+uv run python -m app.data.services.phase01_runner
+```
 
 ### 3. Run Frontend Locally
 ```powershell
@@ -97,8 +103,9 @@ docker compose --profile core up -d
 
 ## Development Roadmap
 
-- **Phase 00 (Current):** Repository structure, `uv` backend health API, React/TS/Vite scaffold, Compose profiles, CI, architecture & dataset manifest.
-- **Phase 01–02:** Dataset adapters & canonical telemetry ingestion (FastAPI + OTel + NATS JetStream).
+- **Phase 00 (Done):** Repository structure, `uv` backend health API, React/TS/Vite scaffold, Compose profiles, CI, architecture & dataset manifest.
+- **Phase 01 (Done):** Canonical Pydantic v2 schemas, streaming adapters across 8 dataset sources (`LogHub`, `AIOps 2020`, `RCAEval RE2`, `AIOpsArena`, `Google Cluster`, `OTel Demo`), data quality validation, leakage-free benchmark manifests, and `/api/v1/datasets` REST API.
+- **Phase 02 (Next):** Canonical telemetry ingestion (FastAPI + OTel + NATS JetStream + idempotency).
 - **Phase 03–04:** Deterministic detection/correlation engine & PostgreSQL incident lifecycle.
 - **Phase 05–06:** Stateful LangGraph orchestration (shared `llama3.2:3b`) & evidence-backed RCA.
 - **Phase 07–08:** Allowlisted policy remediation gateway & independent recovery verification.

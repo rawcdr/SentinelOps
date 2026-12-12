@@ -1,0 +1,89 @@
+# SentinelOps System Architecture
+
+## 1. Architectural Overview
+
+SentinelOps is structured as a **modular monolith** backed by asynchronous event transport (`NATS JetStream`), relational state (`PostgreSQL`), and an OpenTelemetry observability stack (`OTel Collector`, `Prometheus`, `Loki`, `Tempo`, `Grafana`).
+
+```mermaid
+flowchart TB
+    subgraph Sources["01. Telemetry & Data Sources"]
+        DS[Historical Dataset Adapters<br/>Loghub, AIOps2020, RCAEval, AIOpsArena]
+        OTEL_APP[OpenTelemetry Demo / Live Apps]
+        SIM[Synthetic Fault Simulator]
+    end
+
+    subgraph Ingest["02. Ingestion & Event Processing"]
+        API_IN[FastAPI Ingestion Endpoints]
+        NORM[Canonical Schema & Normalization]
+        NATS[(NATS JetStream<br/>Durable Streams & Dedup)]
+    end
+
+    subgraph Core["03-04. Detection & Incident Management"]
+        DET[Deterministic Detection<br/>Rules + Statistical + ML]
+        CORR[Event Correlation & Triggering]
+        INC[Incident Manager & Service Registry]
+        PGDB[(PostgreSQL 16)]
+    end
+
+    subgraph Agents["05. LangGraph Investigation (Shared Ollama llama3.2:3b)"]
+        CMD[Incident Commander]
+        LOGA[Log Analyst]
+        META[Metrics Analyst]
+        TRCA[Trace Analyst]
+        RCA[RCA Synthesizer]
+        PLAN[Remediation Planner]
+    end
+
+    subgraph Control["06-07. Remediation & Verification"]
+        GW[Policy & Remediation Gateway<br/>Allowlist + Human Approval + Audit]
+        RV[Independent Recovery Verifier<br/>Deterministic Metrics/Health Diff]
+    end
+
+    subgraph UI["08. Command Center & Observability"]
+        FE[React + TypeScript + Vite UI]
+        OBS[Grafana / Prometheus / Loki / Tempo]
+    end
+
+    DS --> API_IN
+    OTEL_APP --> API_IN
+    SIM --> API_IN
+    API_IN --> NORM --> NATS
+    NATS --> DET --> CORR --> INC
+    INC <--> PGDB
+    INC --> CMD
+    CMD --> LOGA & META & TRCA
+    LOGA & META & TRCA --> RCA --> PLAN
+    PLAN --> GW --> RV
+    RV --> INC
+    INC --> FE
+    OTEL_APP --> OBS
+```
+
+## 2. Logical Module Responsibilities
+
+| Module | Directory | Responsibility |
+| --- | --- | --- |
+| Backend Control Plane | `backend/app/` | FastAPI application factory, settings, health/API routes, DB boundary, middleware |
+| Ingestion & Processing | `services/ingestion/`, `services/event_processor/` | Canonical telemetry validation, normalization, JetStream publish/consume, idempotency |
+| Detection & Correlation | `detection/`, `services/detection/` | Rule, statistical, and ML detectors; multi-signal correlation without LLM dependency |
+| Incident Management | `services/incident_manager/` | Incident state machine, severity, evidence links, service dependency registry |
+| Agent Orchestration | `agents/`, `workflows/`, `services/agent_orchestrator/` | LangGraph state graph, typed tool contracts, checkpointing, shared Ollama client |
+| Policy & Remediation | `services/remediation/` | Allowlisted action registry, target/permission checks, human approval, dry-run, rollback |
+| Recovery Verification | `services/recovery_verifier/` | Independent post-remediation checks and recovery classification |
+| Telemetry Simulator | `simulator/` | Reproducible fault scenarios and synthetic telemetry replay |
+| Benchmark Evaluation | `evaluation/` | Offline/online evaluation runners across RCAEval, AIOpsArena, AIOps2020, Loghub |
+
+## 3. Data Flow & Control Boundaries
+
+1. **Telemetry Ingestion:** Logs, metrics, and traces enter via FastAPI HTTP endpoints or OTel collectors, are normalized into canonical Pydantic schemas, and are published to NATS JetStream with deterministic idempotency keys.
+2. **Deterministic Detection:** Consumers evaluate rules, statistical baselines, and ML models independently of Ollama. Duplicate events map to existing open incidents via correlation keys.
+3. **Checkpointable Agent Investigation:** When an incident opens, the LangGraph orchestrator runs specialized analysts using read-only typed tools over PostgreSQL and observability stores, sharing a single local `Ollama` (`llama3.2:3b`) runtime. All external logs/telemetry are treated as untrusted data, never instructions.
+4. **Controlled Remediation:** Proposed plans pass through the Policy Gateway (allowlist check, target check, dry-run, human approval for sensitive actions) before execution.
+5. **Independent Verification:** After remediation, the Recovery Verifier evaluates deterministic error-rate, latency, resource, and health probes over an observation window and emits one of `RECOVERED`, `PARTIALLY_RECOVERED`, `RECOVERY_FAILED`, or `REQUIRES_HUMAN_INTERVENTION`.
+
+## 4. Storage Responsibilities
+
+- **PostgreSQL 16:** Authoritative store for incidents, evidence records, service topology, remediation proposals, approvals, audit logs, and LangGraph checkpoints.
+- **NATS JetStream:** Durable asynchronous event transport, consumer retries, backpressure, and message deduplication.
+- **Prometheus / Loki / Tempo:** Dedicated telemetry backends for time-series metrics, structured logs, and distributed traces (enabled via Docker Compose `observability` profile).
+- **Local Filesystem (`peripherals/`, `data/`):** Immutable raw historical datasets (`peripherals/`) separated from derived datasets (`data/raw/`, `data/processed/`, `data/benchmarks/`).

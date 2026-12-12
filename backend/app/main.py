@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import api_router
 from app.config.settings import Settings, get_settings
 from app.core.logging import configure_logging
+from app.telemetry.services.telemetry_service import TelemetryService
 
 
 @asynccontextmanager
@@ -16,7 +17,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle."""
     settings: Settings = app.state.settings
     configure_logging(settings.log_level)
-    yield
+    telemetry_service: TelemetryService = app.state.telemetry_service
+    await telemetry_service.startup()
+    try:
+        yield
+    finally:
+        await telemetry_service.shutdown()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,10 +32,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description="Autonomous SRE Incident Commander — Phase 00 Foundation API",
+        description="Autonomous SRE Incident Commander — Phase 02 Telemetry & Ingestion API",
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
+    application.state.telemetry_service = TelemetryService(resolved_settings)
     application.dependency_overrides[get_settings] = lambda: resolved_settings
 
     application.add_middleware(

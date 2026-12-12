@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)
+    data_dir: Path | None = Field(default=None)
 
     @property
     def resolved_peripherals_dir(self) -> Path:
@@ -68,6 +69,11 @@ class Settings(BaseSettings):
     def resolved_metrics_dir(self) -> Path:
         """Return the resolved path to phase experiment metrics."""
         return self.metrics_dir or (self.repo_root / "metrics")
+
+    @property
+    def resolved_data_dir(self) -> Path:
+        """Return the resolved path to data/ directory."""
+        return self.data_dir or (self.repo_root / "data")
 
 
 @lru_cache(maxsize=1)

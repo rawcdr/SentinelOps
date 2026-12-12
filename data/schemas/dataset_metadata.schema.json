@@ -1,0 +1,154 @@
+{
+  "description": "Structured inventory and status metadata for a registered dataset.",
+  "properties": {
+    "dataset_id": {
+      "description": "Stable lowercase registry key (e.g., rcaeval_re2).",
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "dataset_name": {
+      "description": "Human-readable dataset name.",
+      "title": "Dataset Name",
+      "type": "string"
+    },
+    "dataset_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Version or git/HF revision if known.",
+      "title": "Dataset Version"
+    },
+    "source_path": {
+      "description": "Workspace-relative path under peripherals/.",
+      "title": "Source Path",
+      "type": "string"
+    },
+    "license": {
+      "description": "Dataset license or usage restriction summary.",
+      "title": "License",
+      "type": "string"
+    },
+    "attribution": {
+      "description": "Upstream authors, repository, or paper citation.",
+      "title": "Attribution",
+      "type": "string"
+    },
+    "modalities": {
+      "description": "Supported modalities present in this dataset.",
+      "items": {
+        "enum": [
+          "logs",
+          "metrics",
+          "traces",
+          "incidents",
+          "schemas",
+          "live_telemetry"
+        ],
+        "type": "string"
+      },
+      "title": "Modalities",
+      "type": "array"
+    },
+    "modality_availability": {
+      "additionalProperties": {
+        "enum": [
+          "AVAILABLE",
+          "NOT_AVAILABLE",
+          "PARTIAL"
+        ],
+        "type": "string"
+      },
+      "description": "Explicit per-modality status (AVAILABLE, NOT_AVAILABLE, PARTIAL).",
+      "title": "Modality Availability",
+      "type": "object"
+    },
+    "file_count": {
+      "description": "Non-hidden source files counted in dataset root.",
+      "minimum": 0,
+      "title": "File Count",
+      "type": "integer"
+    },
+    "record_count": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Known or sampled record count when inspected.",
+      "title": "Record Count"
+    },
+    "size_bytes": {
+      "description": "Total size in bytes across source files.",
+      "minimum": 0,
+      "title": "Size Bytes",
+      "type": "integer"
+    },
+    "ingestion_status": {
+      "default": "NOT_INGESTED",
+      "enum": [
+        "NOT_INGESTED",
+        "SAMPLED",
+        "INGESTED",
+        "METADATA_ONLY",
+        "UNAVAILABLE"
+      ],
+      "title": "Ingestion Status",
+      "type": "string"
+    },
+    "validation_status": {
+      "default": "NOT_VALIDATED",
+      "enum": [
+        "NOT_VALIDATED",
+        "VALID",
+        "VALID_WITH_WARNINGS",
+        "INVALID",
+        "UNAVAILABLE"
+      ],
+      "title": "Validation Status",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1.0.0",
+      "description": "Canonical schema contract version.",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "last_inspected_at": {
+      "description": "UTC timestamp of latest dataset inspection.",
+      "format": "date-time",
+      "title": "Last Inspected At",
+      "type": "string"
+    },
+    "notes": {
+      "description": "Known caveats and adapter notes.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "dataset_id",
+    "dataset_name",
+    "source_path",
+    "license",
+    "attribution",
+    "modalities",
+    "file_count",
+    "size_bytes",
+    "last_inspected_at"
+  ],
+  "title": "DatasetMetadata",
+  "type": "object"
+}

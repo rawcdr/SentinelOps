@@ -1,0 +1,155 @@
+{
+  "description": "Ground-truth fault injection or failure scenario record.",
+  "properties": {
+    "incident_id": {
+      "description": "Deterministic unique incident record identifier.",
+      "title": "Incident Id",
+      "type": "string"
+    },
+    "source_dataset": {
+      "description": "Registered dataset identifier.",
+      "title": "Source Dataset",
+      "type": "string"
+    },
+    "scenario_id": {
+      "description": "Dataset case or fault scenario identifier.",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "start_time": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "UTC scenario start time if known.",
+      "title": "Start Time"
+    },
+    "end_time": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "UTC scenario end time if known.",
+      "title": "End Time"
+    },
+    "affected_services": {
+      "description": "Services or entities impacted by the fault.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Affected Services",
+      "type": "array"
+    },
+    "fault_type": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Fault category (e.g., cpu, delay, loss).",
+      "title": "Fault Type"
+    },
+    "fault_injection_time": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "UTC fault injection onset timestamp.",
+      "title": "Fault Injection Time"
+    },
+    "raw_fault_injection_time": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Original unparsed fault injection timestamp.",
+      "title": "Raw Fault Injection Time"
+    },
+    "ground_truth_root_cause": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Explicit ground-truth root cause entity/service; never inferred.",
+      "title": "Ground Truth Root Cause"
+    },
+    "severity": {
+      "default": "UNKNOWN",
+      "description": "Severity if provided by source.",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "associated_log_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Associated Log Ids",
+      "type": "array"
+    },
+    "associated_metric_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Associated Metric Ids",
+      "type": "array"
+    },
+    "associated_trace_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Associated Trace Ids",
+      "type": "array"
+    },
+    "metadata": {
+      "description": "Additional ground-truth fields from source.",
+      "title": "Metadata",
+      "type": "object"
+    }
+  },
+  "required": [
+    "incident_id",
+    "source_dataset",
+    "scenario_id"
+  ],
+  "title": "CanonicalIncidentRecord",
+  "type": "object"
+}

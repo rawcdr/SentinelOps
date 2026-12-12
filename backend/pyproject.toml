@@ -10,6 +10,8 @@ dependencies = [
     "opentelemetry-api==1.29.0",
     "opentelemetry-sdk==1.29.0",
     "prometheus-client==0.21.1",
+    "psutil==6.1.1",
+    "pyarrow==18.1.0",
     "pydantic==2.10.4",
     "pydantic-settings==2.7.1",
     "sqlalchemy==2.0.36",
@@ -43,7 +45,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
+line-length = 120
 src = ["app", "tests"]
 
 [tool.ruff.lint]
@@ -55,3 +57,7 @@ strict = true
 warn_return_any = true
 warn_unused_configs = true
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*", "psutil", "psutil.*"]
+ignore_missing_imports = true

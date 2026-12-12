@@ -1,0 +1,207 @@
+{
+  "description": "Normalized log record emitted by dataset adapters and future live collectors.",
+  "properties": {
+    "event_id": {
+      "description": "Deterministic unique ID derived from dataset, file, and record.",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "timestamp": {
+      "description": "UTC-normalized event timestamp.",
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "raw_timestamp": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Original unparsed timestamp string from source.",
+      "title": "Raw Timestamp"
+    },
+    "source_timezone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Source timezone if explicitly known, otherwise 'UNSPECIFIED'.",
+      "title": "Source Timezone"
+    },
+    "source_dataset": {
+      "description": "Registered dataset identifier (e.g., loghub_hdfs).",
+      "title": "Source Dataset",
+      "type": "string"
+    },
+    "source_file": {
+      "description": "Relative source file or archive member path.",
+      "title": "Source File",
+      "type": "string"
+    },
+    "source_record_id": {
+      "description": "Line number, row index, or upstream log_id.",
+      "title": "Source Record Id",
+      "type": "string"
+    },
+    "service_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Microservice or application name if present in source.",
+      "title": "Service Name"
+    },
+    "host": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Host, node, or container instance ID.",
+      "title": "Host"
+    },
+    "severity": {
+      "default": "UNKNOWN",
+      "description": "Normalized severity level.",
+      "enum": [
+        "TRACE",
+        "DEBUG",
+        "INFO",
+        "WARN",
+        "ERROR",
+        "FATAL",
+        "UNKNOWN"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "component": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Subsystem or logger component.",
+      "title": "Component"
+    },
+    "message": {
+      "description": "Exact original log message preserved unmodified.",
+      "title": "Message",
+      "type": "string"
+    },
+    "normalized_message": {
+      "description": "Whitespace-normalized / redacted template-ready log message.",
+      "title": "Normalized Message",
+      "type": "string"
+    },
+    "template_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Matched log template ID if available.",
+      "title": "Template Id"
+    },
+    "anomaly_label": {
+      "anyOf": [
+        {
+          "enum": [
+            "NORMAL",
+            "ANOMALY",
+            "UNKNOWN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Ground-truth anomaly label; never populated by predictions.",
+      "title": "Anomaly Label"
+    },
+    "raw_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Original source label or alert tag.",
+      "title": "Raw Label"
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Associated distributed trace ID if present.",
+      "title": "Trace Id"
+    },
+    "span_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Associated span ID if present.",
+      "title": "Span Id"
+    },
+    "attributes": {
+      "description": "Source-specific preserved metadata attributes.",
+      "title": "Attributes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "event_id",
+    "timestamp",
+    "source_dataset",
+    "source_file",
+    "source_record_id",
+    "message",
+    "normalized_message"
+  ],
+  "title": "CanonicalLogEvent",
+  "type": "object"
+}

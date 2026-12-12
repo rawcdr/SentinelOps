@@ -1,0 +1,135 @@
+{
+  "description": "Normalized distributed trace span preserving parent-child relationships.",
+  "properties": {
+    "trace_id": {
+      "description": "Original distributed trace identifier.",
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "span_id": {
+      "description": "Original span identifier.",
+      "title": "Span Id",
+      "type": "string"
+    },
+    "parent_span_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Parent span identifier if span is non-root.",
+      "title": "Parent Span Id"
+    },
+    "timestamp": {
+      "description": "UTC-normalized span start timestamp.",
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "raw_timestamp": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Original start timestamp string.",
+      "title": "Raw Timestamp"
+    },
+    "duration": {
+      "description": "Span duration in units given by duration_unit.",
+      "minimum": 0.0,
+      "title": "Duration",
+      "type": "number"
+    },
+    "duration_unit": {
+      "default": "unknown",
+      "description": "Original unit of the duration field.",
+      "enum": [
+        "us",
+        "ms",
+        "s",
+        "unknown"
+      ],
+      "title": "Duration Unit",
+      "type": "string"
+    },
+    "service_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Service executing the span.",
+      "title": "Service Name"
+    },
+    "operation_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "RPC, HTTP, or local method name.",
+      "title": "Operation Name"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Preserved span status code or success indicator.",
+      "title": "Status"
+    },
+    "attributes": {
+      "description": "Source-specific span attributes (callType, dsName, etc.).",
+      "title": "Attributes",
+      "type": "object"
+    },
+    "source_dataset": {
+      "description": "Registered dataset identifier.",
+      "title": "Source Dataset",
+      "type": "string"
+    },
+    "source_file": {
+      "default": "",
+      "description": "Relative source file or archive member path.",
+      "title": "Source File",
+      "type": "string"
+    },
+    "source_record_id": {
+      "default": "",
+      "description": "Source row index or identifier.",
+      "title": "Source Record Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "trace_id",
+    "span_id",
+    "timestamp",
+    "duration",
+    "source_dataset"
+  ],
+  "title": "CanonicalTraceSpan",
+  "type": "object"
+}

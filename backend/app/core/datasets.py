@@ -23,9 +23,7 @@ def discover_datasets(peripherals_dir: Path) -> list[DatasetDirectoryInfo]:
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         file_count = sum(
-            1
-            for item in entry.rglob("*")
-            if item.is_file() and ".git" not in item.parts and ".cache" not in item.parts
+            1 for item in entry.rglob("*") if item.is_file() and ".git" not in item.parts and ".cache" not in item.parts
         )
         discovered.append(DatasetDirectoryInfo(name=entry.name, path=entry, file_count=file_count))
     return discovered

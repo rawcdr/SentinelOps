@@ -1,0 +1,153 @@
+{
+  "description": "Normalized time-series metric sample.",
+  "properties": {
+    "metric_id": {
+      "description": "Deterministic unique metric sample identifier.",
+      "title": "Metric Id",
+      "type": "string"
+    },
+    "timestamp": {
+      "description": "UTC-normalized measurement timestamp.",
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "raw_timestamp": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Original timestamp value from source.",
+      "title": "Raw Timestamp"
+    },
+    "source_dataset": {
+      "description": "Registered dataset identifier.",
+      "title": "Source Dataset",
+      "type": "string"
+    },
+    "source_file": {
+      "default": "",
+      "description": "Relative source file or archive member path.",
+      "title": "Source File",
+      "type": "string"
+    },
+    "source_record_id": {
+      "default": "",
+      "description": "Row index or source item ID.",
+      "title": "Source Record Id",
+      "type": "string"
+    },
+    "metric_name": {
+      "description": "Original KPI or counter name.",
+      "title": "Metric Name",
+      "type": "string"
+    },
+    "metric_value": {
+      "description": "Finite numeric metric value.",
+      "title": "Metric Value",
+      "type": "number"
+    },
+    "metric_type": {
+      "default": "unknown",
+      "description": "Metric semantic type.",
+      "enum": [
+        "gauge",
+        "counter",
+        "histogram",
+        "summary",
+        "unknown"
+      ],
+      "title": "Metric Type",
+      "type": "string"
+    },
+    "unit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Unit string if known from source metadata.",
+      "title": "Unit"
+    },
+    "service_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Target microservice name if known.",
+      "title": "Service Name"
+    },
+    "host": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Host or node identifier if known.",
+      "title": "Host"
+    },
+    "resource_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Container, pod, database, or CMDB instance identifier.",
+      "title": "Resource Id"
+    },
+    "attributes": {
+      "description": "Preserved source attributes (e.g., bomc_id, itemid).",
+      "title": "Attributes",
+      "type": "object"
+    },
+    "ground_truth_label": {
+      "anyOf": [
+        {
+          "enum": [
+            "NORMAL",
+            "ANOMALY",
+            "UNKNOWN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Ground-truth anomaly label if known.",
+      "title": "Ground Truth Label"
+    }
+  },
+  "required": [
+    "metric_id",
+    "timestamp",
+    "source_dataset",
+    "metric_name",
+    "metric_value"
+  ],
+  "title": "CanonicalMetricPoint",
+  "type": "object"
+}

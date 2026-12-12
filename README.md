@@ -1,7 +1,7 @@
 # SentinelOps — Autonomous SRE Incident Commander
 
-> **Current Status:** Phase 01 — Data Foundation & Dataset Engineering Complete.  
-> Phase 00 (project foundation) and Phase 01 (canonical schemas, streaming adapters, quality validation, benchmark manifests, and Dataset Registry API) are implemented. Detection, multi-agent RCA, policy-gated remediation, and recovery verification are planned for Phases 02–11 and are **not** yet implemented or production-ready.
+> **Current Status:** Phase 02 — Telemetry Ingestion & Event Processing Complete.  
+> Phase 00 (foundation), Phase 01 (data engineering & adapters), and Phase 02 (FastAPI ingestion gateway, OTLP support, NATS JetStream durable transport, simulated checkout/payment services, historical replay, and observability stack) are implemented. Anomaly detection, multi-agent RCA, remediation, and recovery verification remain planned for Phases 03–11.
 
 ## Overview
 
@@ -105,7 +105,8 @@ docker compose --profile core up -d
 
 - **Phase 00 (Done):** Repository structure, `uv` backend health API, React/TS/Vite scaffold, Compose profiles, CI, architecture & dataset manifest.
 - **Phase 01 (Done):** Canonical Pydantic v2 schemas, streaming adapters across 8 dataset sources (`LogHub`, `AIOps 2020`, `RCAEval RE2`, `AIOpsArena`, `Google Cluster`, `OTel Demo`), data quality validation, leakage-free benchmark manifests, and `/api/v1/datasets` REST API.
-- **Phase 02 (Next):** Canonical telemetry ingestion (FastAPI + OTel + NATS JetStream + idempotency).
+- **Phase 02 (Done):** FastAPI + OTLP ingestion gateway, deterministic enrichment, NATS JetStream durable streams/consumers/DLQ, controlled historical replay CLI/API, and `checkout-service` / `payment-service` OTel simulation.
+- **Phase 03 (Next):** Deterministic detection & correlation engine (rule-based, statistical, ML).
 - **Phase 03–04:** Deterministic detection/correlation engine & PostgreSQL incident lifecycle.
 - **Phase 05–06:** Stateful LangGraph orchestration (shared `llama3.2:3b`) & evidence-backed RCA.
 - **Phase 07–08:** Allowlisted policy remediation gateway & independent recovery verification.

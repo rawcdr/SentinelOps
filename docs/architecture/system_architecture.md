@@ -65,6 +65,7 @@ flowchart TB
 | --- | --- | --- |
 | Backend Control Plane | `backend/app/` | FastAPI application factory, settings, health/dataset API routes, DB boundary, middleware |
 | Data Engineering Layer | `backend/app/data/` | Canonical Pydantic v2 schemas, streaming adapters, UTC normalization, quality validation, benchmark manifests (see [data_flow.md](data_flow.md)) |
+| Ingestion & Event Processing | `backend/app/telemetry/` | FastAPI/OTLP gateway, deterministic enrichment, NATS JetStream publisher/consumer/DLQ, historical replay (see [telemetry_ingestion.md](telemetry_ingestion.md), [event_transport.md](event_transport.md), [telemetry_storage.md](telemetry_storage.md)) |
 | Ingestion & Processing | `services/ingestion/`, `services/event_processor/` | Canonical telemetry validation, normalization, JetStream publish/consume, idempotency |
 | Detection & Correlation | `detection/`, `services/detection/` | Rule, statistical, and ML detectors; multi-signal correlation without LLM dependency |
 | Incident Management | `services/incident_manager/` | Incident state machine, severity, evidence links, service dependency registry |

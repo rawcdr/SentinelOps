@@ -5,6 +5,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 _MIN_VALID_YEAR = 1995
 _MAX_VALID_YEAR = 2035
@@ -48,7 +49,17 @@ def _validate_bounds(dt: datetime, raw_str: str, tz_label: str) -> NormalizedTim
     )
 
 
-def normalize_timestamp_utc(value: str | int | float | datetime | None) -> NormalizedTimestamp:
+def _apply_default_tz(dt: datetime, tz_label: str, default_tz: str | None) -> tuple[datetime, str]:
+    if dt.tzinfo is None and default_tz is not None:
+        return dt.replace(tzinfo=ZoneInfo(default_tz)), default_tz
+    return dt, tz_label
+
+
+def normalize_timestamp_utc(
+    value: str | int | float | datetime | None,
+    *,
+    default_tz: str | None = None,
+) -> NormalizedTimestamp:
     """Parse common dataset timestamp formats into UTC without guessing missing offsets."""
     if value is None:
         return NormalizedTimestamp(
@@ -61,7 +72,8 @@ def normalize_timestamp_utc(value: str | int | float | datetime | None) -> Norma
 
     if isinstance(value, datetime):
         tz_label = str(value.tzinfo) if value.tzinfo else "UNSPECIFIED"
-        return _validate_bounds(value, value.isoformat(), tz_label)
+        adj_dt, adj_tz = _apply_default_tz(value, tz_label, default_tz)
+        return _validate_bounds(adj_dt, value.isoformat(), adj_tz)
 
     if isinstance(value, int | float):
         if not math.isfinite(float(value)):
@@ -96,21 +108,24 @@ def normalize_timestamp_utc(value: str | int | float | datetime | None) -> Norma
     m_hdfs = _HDFS_RE.match(raw)
     if m_hdfs:
         dt = datetime.strptime(f"{m_hdfs.group(1)} {m_hdfs.group(2)}", "%y%m%d %H%M%S")
-        return _validate_bounds(dt, raw, "UNSPECIFIED")
+        adj_dt, adj_tz = _apply_default_tz(dt, "UNSPECIFIED", default_tz)
+        return _validate_bounds(adj_dt, raw, adj_tz)
 
     # BGL format: YYYY-MM-DD-HH.MM.SS.ffffff
     m_bgl = _BGL_PRECISE_RE.match(raw)
     if m_bgl:
         y, mo, d, h, mi, s, us = m_bgl.groups()
         dt = datetime(int(y), int(mo), int(d), int(h), int(mi), int(s), int(us.ljust(6, "0")))
-        return _validate_bounds(dt, raw, "UNSPECIFIED")
+        adj_dt, adj_tz = _apply_default_tz(dt, "UNSPECIFIED", default_tz)
+        return _validate_bounds(adj_dt, raw, adj_tz)
 
     # ISO-8601 (with or without Z / offset)
     iso_candidate = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
     try:
         dt = datetime.fromisoformat(iso_candidate)
         tz_label = "UTC" if dt.tzinfo is not None else "UNSPECIFIED"
-        return _validate_bounds(dt, raw, tz_label)
+        adj_dt, adj_tz = _apply_default_tz(dt, tz_label, default_tz)
+        return _validate_bounds(adj_dt, raw, adj_tz)
     except ValueError:
         pass
 
@@ -122,7 +137,8 @@ def normalize_timestamp_utc(value: str | int | float | datetime | None) -> Norma
     ):
         try:
             dt = datetime.strptime(raw, fmt)
-            return _validate_bounds(dt, raw, "UNSPECIFIED")
+            adj_dt, adj_tz = _apply_default_tz(dt, "UNSPECIFIED", default_tz)
+            return _validate_bounds(adj_dt, raw, adj_tz)
         except ValueError:
             continue
 

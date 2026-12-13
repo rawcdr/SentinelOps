@@ -18,7 +18,7 @@ from app.data.normalization.trace_normalizer import normalize_duration, normaliz
 from app.data.schemas.dataset_metadata import DatasetMetadata, ModalityStatus
 from app.data.schemas.incident import CanonicalIncidentRecord
 from app.data.schemas.log_event import CanonicalLogEvent
-from app.data.schemas.metric_point import CanonicalMetricPoint
+from app.data.schemas.metric_point import CanonicalMetricPoint, MetricType
 from app.data.schemas.trace import CanonicalTraceSpan
 from app.data.schemas.validation import DatasetStatistics, ValidationReport
 from app.data.validation.data_quality import DataQualityTracker
@@ -270,13 +270,13 @@ class AIOpsArenaAdapter(BaseDatasetAdapter):
         emitted = 0
         for scen_id, zp in self._resolve_scenarios(case_id):
             with zipfile.ZipFile(zp) as zf:
-                metric_members = [
+                metric_members = sorted(
                     i.filename
                     for i in zf.infolist()
                     if self._is_valid_zip_member(i.filename, i.file_size)
                     and "/metric/" in i.filename
                     and i.filename.endswith(".csv")
-                ]
+                )
                 for member in metric_members:
                     with zf.open(member) as raw:
                         reader = csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8", errors="replace"))
@@ -297,6 +297,12 @@ class AIOpsArenaAdapter(BaseDatasetAdapter):
                                 continue
                             kpi = (row.get("kpi_name") or "").strip() or "unknown"
                             cmdb = (row.get("cmdb_id") or "").strip() or None
+                            kpi_base = kpi.lower().split(".", 1)[0].removesuffix(".-")
+                            metric_type: MetricType = (
+                                "counter" if kpi_base.endswith(("_total", "_count", "_sum")) else "gauge"
+                            )
+                            clean_cmdb = cmdb.removeprefix("observe.") if cmdb else ""
+                            svc_name = clean_cmdb.split(".", 1)[0].rsplit("-", 1)[0] if clean_cmdb else None
                             mid = build_deterministic_id(self.dataset_id, scen_id, member, str(row_idx))
                             dedup_key = f"{scen_id}|{member}|{norm_ts.raw_value}|{cmdb}|{kpi}"
                             if tracker and not tracker.record_valid(dedup_key):
@@ -311,12 +317,12 @@ class AIOpsArenaAdapter(BaseDatasetAdapter):
                                 source_record_id=str(row_idx),
                                 metric_name=kpi,
                                 metric_value=val,
-                                metric_type="gauge",
+                                metric_type=metric_type,
                                 unit=None,
-                                service_name=cmdb.split(".", 1)[0] if cmdb else None,
+                                service_name=svc_name,
                                 host=None,
                                 resource_id=cmdb,
-                                attributes={"scenario": scen_id},
+                                attributes={"scenario": scen_id, "raw_metric_type": metric_type},
                             )
                             emitted += 1
                             if limit is not None and emitted >= limit:

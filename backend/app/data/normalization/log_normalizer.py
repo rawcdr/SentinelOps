@@ -13,6 +13,7 @@ _SEVERITY_MAP: dict[str, SeverityLevel] = {
     "WARNING": "WARN",
     "ERR": "ERROR",
     "ERROR": "ERROR",
+    "FAILURE": "ERROR",
     "SEVERE": "ERROR",
     "CRIT": "FATAL",
     "CRITICAL": "FATAL",

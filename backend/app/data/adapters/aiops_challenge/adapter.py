@@ -136,7 +136,9 @@ class AIOpsChallenge2020Adapter(BaseDatasetAdapter):
                 if row_idx - 1 < offset:
                     continue
                 raw_time = (row.get("log_time") or row.get("start_time") or "").strip()
-                norm_ts = normalize_timestamp_utc(raw_time) if raw_time else None
+                # Fault CSV timestamps in AIOps Challenge 2020 are recorded in China Standard Time (UTC+8)
+                # whereas metric/trace epoch ms timestamps represent UTC instants.
+                norm_ts = normalize_timestamp_utc(raw_time, default_tz="Asia/Shanghai") if raw_time else None
                 fault_type = (row.get("fault_desrcibtion") or "").strip() or None
                 entity = (row.get("name") or "").strip() or None
                 container = (row.get("container") or "").strip() or None
@@ -169,6 +171,7 @@ class AIOpsChallenge2020Adapter(BaseDatasetAdapter):
                         "object": row.get("object"),
                         "kpi": row.get("kpi"),
                         "duration_raw": row.get("duration"),
+                        "timezone_source": norm_ts.source_timezone if norm_ts else None,
                         "source_file": "故障整理（预赛）.csv",
                     },
                 )

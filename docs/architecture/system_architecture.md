@@ -67,7 +67,7 @@ flowchart TB
 | Data Engineering Layer | `backend/app/data/` | Canonical Pydantic v2 schemas, streaming adapters, UTC normalization, quality validation, benchmark manifests (see [data_flow.md](data_flow.md)) |
 | Ingestion & Event Processing | `backend/app/telemetry/` | FastAPI/OTLP gateway, deterministic enrichment, NATS JetStream publisher/consumer/DLQ, historical replay (see [telemetry_ingestion.md](telemetry_ingestion.md), [event_transport.md](event_transport.md), [telemetry_storage.md](telemetry_storage.md)) |
 | Ingestion & Processing | `services/ingestion/`, `services/event_processor/` | Canonical telemetry validation, normalization, JetStream publish/consume, idempotency |
-| Detection & Correlation | `detection/`, `services/detection/` | Rule, statistical, and ML detectors; multi-signal correlation without LLM dependency |
+| Detection & Correlation | `backend/app/detection/`, `services/detection/` | YAML-configured rule engine, rolling Z-Score/EWMA/Page-Hinkley, optional `IsolationForest`, log/trace analyzers, dependency-aware `CorrelationEngine`, deterministic severity/confidence without Ollama dependency |
 | Incident Management | `services/incident_manager/` | Incident state machine, severity, evidence links, service dependency registry |
 | Agent Orchestration | `agents/`, `workflows/`, `services/agent_orchestrator/` | LangGraph state graph, typed tool contracts, checkpointing, shared Ollama client |
 | Policy & Remediation | `services/remediation/` | Allowlisted action registry, target/permission checks, human approval, dry-run, rollback |

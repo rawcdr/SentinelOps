@@ -1,7 +1,7 @@
 # SentinelOps — Autonomous SRE Incident Commander
 
-> **Current Status:** Phase 02 — Telemetry Ingestion & Event Processing Complete.  
-> Phase 00 (foundation), Phase 01 (data engineering & adapters), and Phase 02 (FastAPI ingestion gateway, OTLP support, NATS JetStream durable transport, simulated checkout/payment services, historical replay, and observability stack) are implemented. Anomaly detection, multi-agent RCA, remediation, and recovery verification remain planned for Phases 03–11.
+> **Current Status:** Phase 03 — Deterministic Anomaly Detection & Event Correlation Engine Complete.  
+> Phase 00 (foundation), Phase 01 (data engineering & adapters), Phase 02 (FastAPI/OTLP ingestion gateway, NATS JetStream durable transport, simulated services, historical replay), and Phase 03 (rule-based, statistical, optional Isolation Forest ML, log/trace analyzers, service-graph correlation, and synthetic SRE evaluation) are implemented. Incident DB persistence, LangGraph multi-agent RCA, remediation, and recovery verification remain planned for Phases 04–11.
 
 ## Overview
 
@@ -106,8 +106,8 @@ docker compose --profile core up -d
 - **Phase 00 (Done):** Repository structure, `uv` backend health API, React/TS/Vite scaffold, Compose profiles, CI, architecture & dataset manifest.
 - **Phase 01 (Done):** Canonical Pydantic v2 schemas, streaming adapters across 8 dataset sources (`LogHub`, `AIOps 2020`, `RCAEval RE2`, `AIOpsArena`, `Google Cluster`, `OTel Demo`), data quality validation, leakage-free benchmark manifests, and `/api/v1/datasets` REST API.
 - **Phase 02 (Done):** FastAPI + OTLP ingestion gateway, deterministic enrichment, NATS JetStream durable streams/consumers/DLQ, controlled historical replay CLI/API, and `checkout-service` / `payment-service` OTel simulation.
-- **Phase 03 (Next):** Deterministic detection & correlation engine (rule-based, statistical, ML).
-- **Phase 03–04:** Deterministic detection/correlation engine & PostgreSQL incident lifecycle.
+- **Phase 03 (Done):** Deterministic detection & correlation engine (`rule_cpu_saturation`..`rule_log_critical_pattern`, Rolling Z-Score, EWMA, Page-Hinkley, optional `IsolationForest`, trace/log analyzers, service-graph `CorrelationEngine`, `/api/v1/detection/*` REST API, and synthetic `SRE-001`..`SRE-010` scenarios).
+- **Phase 04 (Next):** PostgreSQL incident lifecycle, evidence linking, and service dependency registry.
 - **Phase 05–06:** Stateful LangGraph orchestration (shared `llama3.2:3b`) & evidence-backed RCA.
 - **Phase 07–08:** Allowlisted policy remediation gateway & independent recovery verification.
 - **Phase 09–11:** Command Center UI, end-to-end benchmark evaluation, security hardening.
@@ -118,4 +118,5 @@ docker compose --profile core up -d
 
 ## Evaluation
 
-*Quantitative detection, RCA (Top-1/Top-3, MRR), and recovery benchmarks will be published here once Phases 03–10 are executed against the collected datasets (`RCAEval RE2`, `AIOps Challenge 2020`, `AIOpsArena`, `Loghub`, and `OpenTelemetry Demo`).*
+- **Phase 03 Deterministic Detection & Correlation:** Evaluated across normal baseline (`180` events, `0.0` FPR), synthetic incidents (`SRE-001`..`SRE-010`, `10/10` candidates grouped with `F1 = 0.9195`, `incident_recall = 1.0`, `candidate_precision = 1.0`), `checkout-service` -> `payment-service` live simulation (`110` events, `0` false alerts in normal phase, `1` correlated multi-service candidate in fault phase), bounded historical samples (`LogHub`, `RCAEval RE2`, `AIOps Challenge 2020`, `AIOpsArena`), and sustained 2,000-event load (`15,739.47 events/s`, `p50 = 0.0311 ms`). Reproduce locally via `cd backend && uv run python -m app.detection.evaluation.phase03_evaluator`.
+- Full RCA (Top-1/Top-3, MRR), policy remediation, and recovery verification benchmarks will be added across Phases 06–10.

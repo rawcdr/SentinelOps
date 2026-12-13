@@ -1,5 +1,7 @@
 """Read-only Phase 08 frontend-facing endpoints for principal inspection, platform health & telemetry."""
 
+import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -22,15 +24,88 @@ from app.telemetry.services.telemetry_service import TelemetryService
 router = APIRouter(prefix="/api/v1", tags=["observability"])
 
 
-async def _probe_http(url: str, *, timeout_s: float = 0.6) -> tuple[str, str]:
-    try:
-        async with httpx.AsyncClient(timeout=timeout_s) as client:
-            resp = await client.get(url)
-            if 200 <= resp.status_code < 400:
-                return "healthy", f"HTTP {resp.status_code}"
-            return "degraded", f"HTTP {resp.status_code}"
-    except Exception as exc:
-        return "unavailable", type(exc).__name__
+_MAX_CONCURRENT_PROBES = 5
+_MAX_CACHE_ENTRIES = 64
+
+
+class _BoundedObservabilityProber:
+    """Bounded concurrent HTTP prober with short timeouts, bounded retries, and short TTL caching."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._connect_timeout_s = float(settings.observability_probe_connect_timeout_s)
+        self._read_timeout_s = float(settings.observability_probe_read_timeout_s)
+        self._max_retries = int(settings.observability_probe_retries)
+        self._cache_ttl_s = float(settings.observability_cache_ttl_s)
+        self._semaphore = asyncio.Semaphore(_MAX_CONCURRENT_PROBES)
+        self._cache: dict[str, tuple[float, str, str]] = {}
+
+    def _timeout(self, *, read_floor: float | None = None) -> httpx.Timeout:
+        read_s = max(self._read_timeout_s, read_floor) if read_floor is not None else self._read_timeout_s
+        return httpx.Timeout(connect=self._connect_timeout_s, read=read_s, write=0.5, pool=0.2)
+
+    async def probe(self, url: str, *, bypass_cache: bool = False) -> tuple[str, str]:
+        """Probe one dependency endpoint safely with bounded retries and TTL cache."""
+        now = time.monotonic()
+        if not bypass_cache and self._cache_ttl_s > 0.0:
+            cached = self._cache.get(url)
+            if cached is not None and cached[0] > now:
+                return cached[1], cached[2]
+
+        status, detail = await self._execute_probe(url)
+        if self._cache_ttl_s > 0.0:
+            if len(self._cache) >= _MAX_CACHE_ENTRIES:
+                self._cache.clear()
+            self._cache[url] = (time.monotonic() + self._cache_ttl_s, status, detail)
+        return status, detail
+
+    async def _execute_probe(self, url: str) -> tuple[str, str]:
+        attempts = 1 + self._max_retries
+        limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
+        async with (
+            self._semaphore,
+            httpx.AsyncClient(timeout=self._timeout(), limits=limits) as client,
+        ):
+            last_status, last_detail = "unavailable", "UnknownError"
+            for attempt in range(attempts):
+                try:
+                    resp = await client.get(url)
+                    if 200 <= resp.status_code < 400:
+                        return "healthy", f"HTTP {resp.status_code}"
+                    last_status, last_detail = "degraded", f"HTTP {resp.status_code}"
+                    # Retry transient 5xx responses up to bounded limit
+                    if resp.status_code < 500 or attempt + 1 >= attempts:
+                        return last_status, last_detail
+                except httpx.ConnectError as exc:
+                    # Closed TCP socket fails immediately without wasting retry delay
+                    return "unavailable", type(exc).__name__
+                except (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.NetworkError) as exc:
+                    last_status, last_detail = "unavailable", type(exc).__name__
+                    if attempt + 1 >= attempts:
+                        return last_status, last_detail
+                await asyncio.sleep(0.02)
+            return last_status, last_detail
+
+    async def probe_many(
+        self,
+        targets: dict[str, str],
+        *,
+        bypass_cache: bool = False,
+    ) -> dict[str, tuple[str, str]]:
+        """Execute bounded concurrent independent probes across named dependency URLs."""
+        keys = list(targets.keys())
+        results = await asyncio.gather(
+            *(self.probe(targets[k], bypass_cache=bypass_cache) for k in keys),
+            return_exceptions=False,
+        )
+        return dict(zip(keys, results, strict=True))
+
+
+def _get_prober(request: Request, settings: Settings) -> _BoundedObservabilityProber:
+    prober = getattr(request.app.state, "observability_prober", None)
+    if not isinstance(prober, _BoundedObservabilityProber):
+        prober = _BoundedObservabilityProber(settings)
+        request.app.state.observability_prober = prober
+    return prober
 
 
 @router.get("/auth/me", summary="Resolve authenticated server-side remediation/recovery principal")
@@ -50,6 +125,7 @@ async def get_current_principal(
 async def platform_health(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    refresh: bool = Query(default=False, description="Bypass short health probe TTL cache"),
 ) -> dict[str, Any]:
     """Probe FastAPI, PostgreSQL, NATS, Ollama, Prometheus, Loki, Tempo, OTel Collector & subsystems."""
     tel_svc: TelemetryService = request.app.state.telemetry_service
@@ -58,6 +134,7 @@ async def platform_health(
     inv_svc: InvestigationService = request.app.state.investigation_service
     rem_svc: RemediationService = request.app.state.remediation_service
     rec_svc: RecoveryVerificationService = request.app.state.recovery_service
+    prober = _get_prober(request, settings)
 
     tel_health = tel_svc.get_health()
     tel_stats = tel_svc.get_statistics()
@@ -67,11 +144,21 @@ async def platform_health(
     rem_stats = rem_svc.get_statistics()
     rec_health = rec_svc.get_health()
 
-    ollama_state, ollama_detail = await _probe_http(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-    prom_state, prom_detail = await _probe_http(f"{settings.prometheus_base_url.rstrip('/')}/-/healthy")
-    loki_state, loki_detail = await _probe_http(f"{settings.loki_base_url.rstrip('/')}/ready")
-    tempo_state, tempo_detail = await _probe_http(f"{settings.tempo_base_url.rstrip('/')}/ready")
-    otel_state, otel_detail = await _probe_http(f"{settings.otel_health_url.rstrip('/')}/")
+    probe_results = await prober.probe_many(
+        {
+            "ollama": f"{settings.ollama_base_url.rstrip('/')}/api/tags",
+            "prometheus": f"{settings.prometheus_base_url.rstrip('/')}/-/healthy",
+            "loki": f"{settings.loki_base_url.rstrip('/')}/ready",
+            "tempo": f"{settings.tempo_base_url.rstrip('/')}/ready",
+            "otel": f"{settings.otel_health_url.rstrip('/')}/",
+        },
+        bypass_cache=refresh,
+    )
+    ollama_state, ollama_detail = probe_results["ollama"]
+    prom_state, prom_detail = probe_results["prometheus"]
+    loki_state, loki_detail = probe_results["loki"]
+    tempo_state, tempo_detail = probe_results["tempo"]
+    otel_state, otel_detail = probe_results["otel"]
 
     nats_status = (
         "healthy" if tel_health.nats_connected else ("not_configured" if not settings.nats_enabled else "unavailable")
@@ -196,11 +283,21 @@ def _extract_local_prometheus_series() -> list[dict[str, Any]]:
 async def telemetry_overview(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
+    refresh: bool = Query(default=False, description="Bypass short probe TTL cache"),
 ) -> dict[str, Any]:
     tel_svc: TelemetryService = request.app.state.telemetry_service
-    prom_state, _ = await _probe_http(f"{settings.prometheus_base_url.rstrip('/')}/-/healthy")
-    loki_state, _ = await _probe_http(f"{settings.loki_base_url.rstrip('/')}/ready")
-    tempo_state, _ = await _probe_http(f"{settings.tempo_base_url.rstrip('/')}/ready")
+    prober = _get_prober(request, settings)
+    probe_results = await prober.probe_many(
+        {
+            "prometheus": f"{settings.prometheus_base_url.rstrip('/')}/-/healthy",
+            "loki": f"{settings.loki_base_url.rstrip('/')}/ready",
+            "tempo": f"{settings.tempo_base_url.rstrip('/')}/ready",
+        },
+        bypass_cache=refresh,
+    )
+    prom_state, _ = probe_results["prometheus"]
+    loki_state, _ = probe_results["loki"]
+    tempo_state, _ = probe_results["tempo"]
     return {
         "checked_at": datetime.now(UTC).isoformat(),
         "sources": {
@@ -223,7 +320,8 @@ async def query_telemetry_metrics(
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
     inc_svc: IncidentService = request.app.state.incident_service
-    prom_state, _ = await _probe_http(f"{settings.prometheus_base_url.rstrip('/')}/-/healthy")
+    prober = _get_prober(request, settings)
+    prom_state, _ = await prober.probe(f"{settings.prometheus_base_url.rstrip('/')}/-/healthy")
     records: list[dict[str, Any]] = []
     with transaction_scope(inc_svc.session_factory) as session:
         stmt = select(EvidenceRecord).where(
@@ -275,7 +373,8 @@ async def query_telemetry_logs(
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    loki_state, _ = await _probe_http(f"{settings.loki_base_url.rstrip('/')}/ready")
+    prober = _get_prober(request, settings)
+    loki_state, _ = await prober.probe(f"{settings.loki_base_url.rstrip('/')}/ready")
     logs: list[dict[str, Any]] = []
     source_mode = "unavailable"
 
@@ -284,7 +383,7 @@ async def query_telemetry_logs(
         end_ns = int(datetime.now(UTC).timestamp() * 1e9)
         start_ns = int((datetime.now(UTC) - timedelta(hours=1)).timestamp() * 1e9)
         try:
-            async with httpx.AsyncClient(timeout=1.0) as client:
+            async with httpx.AsyncClient(timeout=prober._timeout(read_floor=0.75)) as client:
                 resp = await client.get(
                     f"{settings.loki_base_url.rstrip('/')}/loki/api/v1/query_range",
                     params={"query": selector, "limit": limit, "start": start_ns, "end": end_ns},
@@ -357,13 +456,14 @@ async def query_telemetry_traces(
     trace_id: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict[str, Any]:
-    tempo_state, _ = await _probe_http(f"{settings.tempo_base_url.rstrip('/')}/ready")
+    prober = _get_prober(request, settings)
+    tempo_state, _ = await prober.probe(f"{settings.tempo_base_url.rstrip('/')}/ready")
     traces: list[dict[str, Any]] = []
     source_mode = "unavailable"
 
     if tempo_state == "healthy":
         try:
-            async with httpx.AsyncClient(timeout=1.0) as client:
+            async with httpx.AsyncClient(timeout=prober._timeout(read_floor=0.75)) as client:
                 url = (
                     f"{settings.tempo_base_url.rstrip('/')}/api/traces/{trace_id}"
                     if trace_id

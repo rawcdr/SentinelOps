@@ -131,6 +131,10 @@ class Settings(BaseSettings):
     loki_base_url: str = Field(default="http://127.0.0.1:3100")
     tempo_base_url: str = Field(default="http://127.0.0.1:3200")
     otel_health_url: str = Field(default="http://127.0.0.1:13133")
+    observability_probe_connect_timeout_s: float = Field(default=0.15, gt=0.01, le=10.0)
+    observability_probe_read_timeout_s: float = Field(default=0.35, gt=0.05, le=15.0)
+    observability_probe_retries: int = Field(default=1, ge=0, le=3)
+    observability_cache_ttl_s: float = Field(default=5.0, ge=0.0, le=60.0)
 
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)

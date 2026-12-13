@@ -88,6 +88,28 @@ def export_phase09_artifacts(
             "passed": sum(1 for o in report.failure_injection_outcomes if o.passed),
             "total": len(report.failure_injection_outcomes),
         },
+        "audit_baseline_preserved": {
+            "original_experiment_id": "EXP-P09-FULL-20261213T161042Z",
+            "raw_archive_path": "metrics/phase_09_evaluation/raw/phase09_full_report_baseline_20261213T161042Z.json",
+            "correlation_rcaeval_pre_injection_raw": {
+                "expected_incidents": 8,
+                "created_candidates": 73,
+                "pairwise_recall": 0.0359,
+                "adjusted_rand_index": 0.0584,
+                "normalized_mutual_info": 0.5906,
+                "legacy_misnamed_under_merging_rate": 8.125,
+                "renamed_excess_candidates_per_incident": 8.125,
+                "corrected_under_merging_rate_proportion": 0.9641,
+            },
+            "investigation_live_ollama_run1": {
+                "experiment_id": "EXP-P09-INV-OLLAMA-LIVE",
+                "cases_evaluated": 2,
+                "malformed_json_rate": 1.0,
+                "inconclusive_rate": 1.0,
+                "unsupported_claim_rate": 0.0,
+                "sample_size_status": "INSUFFICIENT_SAMPLE_EXPLORATORY",
+            },
+        },
         "resource_snapshot": report.raw_extras.get("resource_snapshot", {}),
     }
     metrics_json.write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
@@ -171,6 +193,8 @@ def export_phase09_artifacts(
             "p50_latency_ms",
             "p95_latency_ms",
             "rss_mb",
+            "audit_classification",
+            "notes",
         ],
         [r.model_dump(mode="json") for r in report.detection_metrics],
     )
@@ -192,10 +216,13 @@ def export_phase09_artifacts(
             "normalized_mutual_info",
             "duplicate_incident_rate",
             "over_merging_rate",
+            "pairwise_false_merge_rate",
             "under_merging_rate",
+            "excess_candidates_per_incident",
             "p50_latency_ms",
             "p95_latency_ms",
             "temporal_only_merge_blocked",
+            "notes",
         ],
         [r.model_dump(mode="json") for r in report.correlation_metrics],
     )
@@ -362,21 +389,21 @@ def _write_markdown_reports(report: Phase09EvaluationReport, *, reports_dir: Pat
     finj_pass = sum(1 for o in report.failure_injection_outcomes if o.passed)
 
     det_lines = [
-        "| Category | Dataset / Split | Detector | Samples | Prec | Rec | F1 | BalAcc | MTTD (s) | ev/s |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Category | Dataset / Split | Detector | Samples | TP/FP/TN/FN | Prec | Rec | F1 | BalAcc | Audit Status |",
+        "| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for r in report.detection_metrics:
         det_lines.append(
-            f"| `{r.category}` | `{r.dataset}` ({r.split}) | `{r.detector_name}` | {r.sample_count} | {r.precision} | {r.recall} | {r.f1} | {r.balanced_accuracy} | {r.mttd_seconds} | {r.events_per_second} |"
+            f"| `{r.category}` | `{r.dataset}` ({r.split}) | `{r.detector_name}` | {r.sample_count} | {r.tp}/{r.fp}/{r.tn}/{r.fn} | {r.precision} | {r.recall} | {r.f1} | {r.balanced_accuracy} | `{r.audit_classification}` |"
         )
 
     corr_lines = [
-        "| Category | Dataset | Expected | Candidates | Pairwise P/R/F1 | Purity | ARI | NMI | p50 (ms) |",
-        "| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
+        "| Experiment | Category | Dataset | Exp / Cands | Pairwise P/R/F1 | Purity | ARI | NMI | OverMerge [0,1] | UnderMerge [0,1] | Excess Cands/Inc |",
+        "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for c in report.correlation_metrics:
         corr_lines.append(
-            f"| `{c.category}` | `{c.dataset}` | {c.expected_incidents} | {c.created_candidates} | {c.pairwise_precision}/{c.pairwise_recall}/{c.pairwise_f1} | {c.cluster_purity} | {c.adjusted_rand_index} | {c.normalized_mutual_info} | {c.p50_latency_ms} |"
+            f"| `{c.experiment_id}` | `{c.category}` | `{c.dataset}` | {c.expected_incidents} / {c.created_candidates} | {c.pairwise_precision}/{c.pairwise_recall}/{c.pairwise_f1} | {c.cluster_purity} | {c.adjusted_rand_index} | {c.normalized_mutual_info} | {c.over_merging_rate} | {c.under_merging_rate} | {c.excess_candidates_per_incident} |"
         )
 
     inv_lines = [
@@ -424,14 +451,21 @@ def _write_markdown_reports(report: Phase09EvaluationReport, *, reports_dir: Pat
                 for d in report.dataset_inventory
             ],
             "",
-            "## 4. Detection Results (Separated by Compatible Split)",
+            "## 4. Detection Results (Separated by Compatible Split & Audit Status)",
             *det_lines,
             "",
-            "## 5. Correlation Results",
+            "- **Baseline Preservation Note:** Original `EXP-P09-FULL-20261213T161042Z` raw CSVs/JSON are archived unchanged under `metrics/phase_09_evaluation/raw/*baseline_20261213T161042Z*`. Zero-F1 causes verified in audit: `loghub_hdfs` (valid block-session vs INFO line granularity mismatch), `loghub_bgl` offset 0 (first anomaly at row `14737`; `offset=14500` achieves `F1=0.9912`), `loghub_openstack` (VM-sequence INFO labels vs line rules), `rcaeval_re2` original `limit=1000` stopped ~12m before injection (fixed here to `[-180s,+180s]` without threshold tuning), `aiops_challenge_2020` (`UTC+8 CST` CSV fault time vs `UTC` epochs + truncation), `aiopsarena` (constant flatline `2.0` stream during `cpu` fault).",
+            "",
+            "## 5. Correlation Results (Corrected Proportions & Excess Ratio)",
             *corr_lines,
+            "",
+            "- **Metric Definitions & Baseline Audit:** `over_merging_rate = impure_clusters / total_pred_clusters` (unit: proportion `[0,1]`); `under_merging_rate = fn_pair / (tp_pair + fn_pair) = 1 - pairwise_recall` (unit: proportion `[0,1]`); `excess_candidates_per_incident = max(0, created_candidates - expected_incidents) / max(1, expected_incidents)` (unit: extra candidates/incident). Original archived raw run `EXP-P09-CORR-RE2-HELD-OUT` (`73` pre-injection candidates / `8` cases) had `excess_candidates_per_incident = 8.125`, corrected `under_merging_rate = 1 - 0.0359 = 0.9641`, `ARI = 0.0584`, `NMI = 0.5906`.",
             "",
             "## 6. Agentic Investigation Results (Mocked vs Held-Out vs Live Ollama)",
             *inv_lines,
+            "",
+            "- **Baseline Live Ollama Run 1 (`EXP-P09-FULL-20261213T161042Z`, archived):** `n=2` cases, `malformed_json_rate=1.0` (`100%`), `inconclusive_rate=1.0` (`100%`), `unsupported_claim_rate=0.0` (`0%`), `8,011` input / `1,191` output tokens.",
+            "- **Sample-Size Limitation:** Live `Ollama` (`llama3.2:3b`) runs (`n=2` preserved baseline + Run 2 + `n=3` extra live cases) all have `n < 15` (`INSUFFICIENT_SAMPLE_EXPLORATORY`) and are insufficient for a statistically reliable model accuracy estimate.",
             "",
             "## 7. Remediation Safety & Governance Results",
             f"- Passed Cases: `{(report.remediation_safety.passed_cases if report.remediation_safety else 0)}/{(report.remediation_safety.total_cases if report.remediation_safety else 0)}`",
@@ -490,7 +524,8 @@ def _write_markdown_reports(report: Phase09EvaluationReport, *, reports_dir: Pat
             "# Limitations & Future Work",
             "",
             "- **Hardware Constraints:** Benchmarked on a 16 GB RAM Windows 11 laptop with RTX 3050 Laptop GPU (4 GB VRAM); multi-container observability stacks and high-concurrency LLM batches cannot be saturated simultaneously without memory paging.",
-            "- **Exploratory Historical Sample Sizes:** RCAEval investigation evaluation and LogHub 800-row / AIOps slices are bounded samples due to laptop runtime limits; conclusions on small subsamples (`n < 15`) are explicitly labeled `INSUFFICIENT_SAMPLE_EXPLORATORY`.",
+            "- **Exploratory Historical & Live LLM Sample Sizes:** Live `Ollama` (`llama3.2:3b`) runs (`n=2` preserved baseline reporting `100%` malformed JSON / `100%` inconclusive / `0%` unsupported claims, plus any separate `n<15` runs), RCAEval investigation slices, recovery (`n=10`), and E2E (`n=12`) remain explicitly labeled `INSUFFICIENT_SAMPLE_EXPLORATORY` (`n < 15`) and are insufficient for reliable point accuracy claims.",
+            "- **Detection Granularity & Dataset Alignment Caveats:** `loghub_hdfs` and `loghub_openstack` (`F1=0.0`) label multi-event block/VM sequences onto `INFO` lines that lack event-level error keywords; `aiopsarena` initial 600 rows only expose a flatline `2.0` stream; `aiops_challenge_2020` uses naive `UTC+8 CST` strings in its fault CSV versus UTC epoch timestamps.",
             "- **Google Cluster Trace:** Only schemas/protobufs/notebooks exist locally (`0.29 MB`); 2.4 TiB BigQuery trace tables are out of scope (`NOT_APPLICABLE`).",
             "- **AIOps Challenge 2020 License:** Restricted to non-commercial academic/research use unless separately cleared.",
             "- **Simulated Infrastructure Adapter:** Phase 06 & 07 governance/recovery flows execute against `SimulatedInfrastructureAdapter` by strict safety design; real Kubernetes/cloud adapters require separate environment-specific signing & secrets management.",

@@ -131,6 +131,7 @@ def _evaluate_cases(
 
             agent_runs = inv_svc.get_agent_executions(inv.id)
             retries_total += int(detail.retry_count)
+            case_had_malformed = False
             for ar in agent_runs:
                 if ar.input_tokens is not None:
                     total_in_tokens += int(ar.input_tokens)
@@ -139,7 +140,9 @@ def _evaluate_cases(
                     total_out_tokens += int(ar.output_tokens)
                     saw_tokens = True
                 if ar.error_details and "malformed" in ar.error_details.lower():
-                    malformed_cases += 1
+                    case_had_malformed = True
+            if case_had_malformed:
+                malformed_cases += 1
 
             status_u = str(detail.status).upper()
             if status_u != "FAILED":
@@ -456,18 +459,40 @@ def evaluate_investigation_suite(
 
     if include_live_llm and SharedOllamaClient(base_url=ollama_base_url, model_name=ollama_model).is_available():
         m_ver = _fetch_ollama_model_version(ollama_base_url, ollama_model)
-        results.append(
-            _evaluate_cases(
-                experiment_id="EXP-P09-INV-OLLAMA-LIVE",
+        live_primary = _evaluate_cases(
+            experiment_id="EXP-P09-INV-OLLAMA-LIVE",
+            category="live_llm",
+            dataset_name="synthetic_cascade_live_llm",
+            split_name="live_2_cases",
+            model_name=ollama_model,
+            model_version=m_ver,
+            cases=syn_cases[:2],
+            use_live_ollama=True,
+            ollama_base_url=ollama_base_url,
+        )
+        live_primary.fault_resilience_notes = (
+            "Preserved 2-case live Ollama baseline; INSUFFICIENT_SAMPLE_EXPLORATORY (n=2 < 15) "
+            "for a reliable model accuracy estimate."
+        )
+        results.append(live_primary)
+
+        extra_cases = syn_cases[2:] + re2_cases[:2]
+        if extra_cases:
+            live_extra = _evaluate_cases(
+                experiment_id="EXP-P09-INV-OLLAMA-LIVE-EXTRA",
                 category="live_llm",
-                dataset_name="synthetic_cascade_live_llm",
-                split_name="live_2_cases",
+                dataset_name="synthetic_and_re2_live_llm",
+                split_name=f"live_extra_{len(extra_cases)}_cases",
                 model_name=ollama_model,
                 model_version=m_ver,
-                cases=syn_cases[:2],
+                cases=extra_cases,
                 use_live_ollama=True,
                 ollama_base_url=ollama_base_url,
             )
-        )
+            live_extra.fault_resilience_notes = (
+                f"Additional independent live cases (n={len(extra_cases)} < 15, still "
+                "INSUFFICIENT_SAMPLE_EXPLORATORY); recorded separately without prompt tuning."
+            )
+            results.append(live_extra)
 
     return results

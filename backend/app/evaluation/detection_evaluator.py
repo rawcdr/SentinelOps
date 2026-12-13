@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
+from pydantic import BaseModel
 from sklearn.metrics import average_precision_score
 
 from app.data.adapters.aiops_challenge import AIOpsChallenge2020Adapter
@@ -61,6 +62,7 @@ def _build_detection_record(
     delays_s: list[float],
     duration_s: float,
     rss_mb: float,
+    audit_classification: str = "VERIFIED",
     notes: str = "",
 ) -> DetectionBenchmarkRecord:
     cls_rep = compute_classification_report(y_true, y_pred, y_scores)
@@ -102,6 +104,7 @@ def _build_detection_record(
         p50_latency_ms=_pct(latencies_ms, 0.50),
         p95_latency_ms=_pct(latencies_ms, 0.95),
         rss_mb=round(rss_mb, 2),
+        audit_classification=audit_classification,
         notes=notes,
     )
 
@@ -182,21 +185,17 @@ def evaluate_detection_suite(
         )
     )
 
-    # 2. LogHub (HDFS, BGL, OpenStack bounded evaluation)
-    for ds_id, adapter in (
-        ("loghub_hdfs", HDFSAdapter(peripherals_dir)),
-        ("loghub_bgl", BGLAdapter(peripherals_dir)),
-        ("loghub_openstack", OpenStackAdapter(peripherals_dir)),
-    ):
+    # 2. LogHub (HDFS, BGL, OpenStack bounded evaluation + audited anomaly-bearing windows)
+    def _eval_loghub_records(
+        *,
+        exp_id: str,
+        ds_id: str,
+        split_name: str,
+        recs: list[BaseModel],
+        audit_cls: str,
+        note_text: str,
+    ) -> DetectionBenchmarkRecord:
         eng = DetectionEngine(enable_statistical=False, enable_ml=False)
-        if ds_id == "loghub_openstack":
-            half = max(1, loghub_limit // 2)
-            recs = list(adapter.iter_records("logs", limit=half, case_id="openstack_normal1.log")) + list(
-                adapter.iter_records("logs", limit=half, case_id="openstack_abnormal.log")
-            )
-        else:
-            recs = list(adapter.iter_records("logs", limit=loghub_limit))
-
         y_t: list[int] = []
         y_p: list[int] = []
         y_s: list[float] = []
@@ -217,26 +216,97 @@ def evaluate_detection_suite(
             y_p.append(1 if out.signals else 0)
             y_s.append(max((s.confidence for s in out.signals), default=0.0))
         dur = time.perf_counter() - t0_all
-        records.append(
-            _build_detection_record(
-                experiment_id=f"{experiment_prefix}-{ds_id.upper()}",
-                category="historical_benchmark",
-                dataset=ds_id,
-                split=f"bounded_sample_{len(y_t)}",
-                detector_name="LogPattern+CriticalRule",
-                y_true=y_t,
-                y_pred=y_p,
-                y_scores=y_s,
-                latencies_ms=lats,
-                delays_s=[],
-                duration_s=dur,
-                rss_mb=proc.memory_info().rss / (1024 * 1024),
-                notes=(
-                    "Single-modality log sample; event-level timestamps omitted for MTTD "
-                    "when anomaly label is static."
-                ),
-            )
+        return _build_detection_record(
+            experiment_id=exp_id,
+            category="historical_benchmark",
+            dataset=ds_id,
+            split=split_name,
+            detector_name="LogPattern+CriticalRule",
+            y_true=y_t,
+            y_pred=y_p,
+            y_scores=y_s,
+            latencies_ms=lats,
+            delays_s=[],
+            duration_s=dur,
+            rss_mb=proc.memory_info().rss / (1024 * 1024),
+            audit_classification=audit_cls,
+            notes=note_text,
         )
+
+    hdfs_recs = list(HDFSAdapter(peripherals_dir).iter_records("logs", limit=loghub_limit))
+    records.append(
+        _eval_loghub_records(
+            exp_id=f"{experiment_prefix}-LOGHUB_HDFS",
+            ds_id="loghub_hdfs",
+            split_name=f"bounded_sample_{len(hdfs_recs)}",
+            recs=hdfs_recs,
+            audit_cls="GRANULARITY_MISMATCH_BLOCK_VS_EVENT",
+            note_text=(
+                "Valid zero-F1: HDFS propagates block-session labels onto INFO lines without line-level error tags."
+            ),
+        )
+    )
+
+    bgl_adp = BGLAdapter(peripherals_dir)
+    bgl_offset0 = list(bgl_adp.iter_records("logs", limit=loghub_limit))
+    records.append(
+        _eval_loghub_records(
+            exp_id=f"{experiment_prefix}-LOGHUB_BGL",
+            ds_id="loghub_bgl",
+            split_name=f"bounded_sample_{len(bgl_offset0)}_offset_0",
+            recs=bgl_offset0,
+            audit_cls="ZERO_POSITIVE_SLICE_OFFSET_0",
+            note_text=(
+                "Preserved raw offset=0 slice: first ANOMALY in BGL.log is at idx 14737, yielding 0 positives (fn=0)."
+            ),
+        )
+    )
+    bgl_anom_win = list(bgl_adp.iter_records("logs", offset=14500, limit=loghub_limit))
+    records.append(
+        _eval_loghub_records(
+            exp_id=f"{experiment_prefix}-LOGHUB_BGL-AUDITED",
+            ds_id="loghub_bgl",
+            split_name="anomaly_window_offset_14500_limit_800",
+            recs=bgl_anom_win,
+            audit_cls="WINDOW_ALIGNED_AUDITED",
+            note_text=("Audited window spanning lines 14500..15300 with untouched LogPattern+CriticalRule thresholds."),
+        )
+    )
+
+    os_adp = OpenStackAdapter(peripherals_dir)
+    half = max(1, loghub_limit // 2)
+    os_offset0 = list(os_adp.iter_records("logs", limit=half, case_id="openstack_normal1.log")) + list(
+        os_adp.iter_records("logs", limit=half, case_id="openstack_abnormal.log")
+    )
+    records.append(
+        _eval_loghub_records(
+            exp_id=f"{experiment_prefix}-LOGHUB_OPENSTACK",
+            ds_id="loghub_openstack",
+            split_name="bounded_sample_400_offset_0",
+            recs=os_offset0,
+            audit_cls="ZERO_POSITIVE_SLICE_OFFSET_0",
+            note_text=(
+                "Preserved raw offset=0 slice: first labeled ANOMALY VM line in abnormal file "
+                "is idx 11900 (0 positives)."
+            ),
+        )
+    )
+    os_balanced = list(os_adp.iter_records("logs", limit=200, case_id="openstack_normal1.log")) + list(
+        os_adp.iter_records("logs", offset=11850, limit=600, case_id="openstack_abnormal.log")
+    )
+    records.append(
+        _eval_loghub_records(
+            exp_id=f"{experiment_prefix}-LOGHUB_OPENSTACK-AUDITED",
+            ds_id="loghub_openstack",
+            split_name="vm_anomaly_window_11850",
+            recs=os_balanced,
+            audit_cls="GRANULARITY_MISMATCH_VM_SEQ_VS_EVENT",
+            note_text=(
+                "Audited window including labeled VM UUID anomalies (all INFO lines); "
+                "confirms valid F1=0.0 event mismatch."
+            ),
+        )
+    )
 
     # 3. Held-out RCAEval RE2 metric detectors side-by-side on identical held-out test cases (no leakage)
     manifest_path = data_dir / "benchmarks" / "detection" / "rcaeval_re2_metric_detection_v1.json"
@@ -247,14 +317,14 @@ def evaluate_detection_suite(
         train_cases = [c for c in splits.train_ids if c in inc_by_case][:8]
         test_cases = [c for c in splits.test_ids if c in inc_by_case][:rcaeval_test_cases]
 
-        # Fit IsolationForest strictly on pre-injection normal rows of train_cases
+        # Fit IsolationForest strictly on pre-injection normal rows of train_cases (never test_cases)
         train_vecs: list[dict[str, float | None]] = []
         for cid in train_cases:
             inj_ts = inc_by_case[cid].fault_injection_time
             if inj_ts is None:
                 continue
             bucket: dict[str, dict[str, float | None]] = {}
-            for rec in re2.iter_records("metrics", limit=1200, case_id=cid):
+            for rec in re2.iter_records("metrics", limit=4000, case_id=cid):
                 ts = getattr(rec, "timestamp", None)
                 if ts is None or ts >= inj_ts:
                     continue
@@ -267,6 +337,27 @@ def evaluate_detection_suite(
         if train_vecs:
             iso.fit(train_vecs[:400], training_manifest={"dataset": "rcaeval_re2", "split": "train_pre_injection"})
 
+        # Preload [-180s, +180s] fault-window records per held-out test case once (fixes pre-injection limit=1000 bug)
+        case_windows: list[tuple[str, datetime, list[BaseModel]]] = []
+        for cid in test_cases:
+            inc = inc_by_case[cid]
+            inj_ts = inc.fault_injection_time
+            if inj_ts is None:
+                continue
+            rc_prefix = (inc.ground_truth_root_cause or "").lower()
+            win_recs: list[BaseModel] = []
+            for rec in re2.iter_records("metrics", case_id=cid):
+                mname = str(getattr(rec, "metric_name", "")).lower()
+                if rc_prefix and rc_prefix not in mname:
+                    continue
+                rec_ts = getattr(rec, "timestamp", None)
+                if not isinstance(rec_ts, datetime):
+                    continue
+                delta_s = (rec_ts - inj_ts).total_seconds()
+                if -180.0 <= delta_s <= 180.0:
+                    win_recs.append(rec)
+            case_windows.append((cid, inj_ts, win_recs))
+
         for det_name in ("rule_engine", "rolling_zscore", "ewma", "page_hinkley", "isolation_forest"):
             y_t = []
             y_p = []
@@ -274,22 +365,14 @@ def evaluate_detection_suite(
             lats = []
             delays: list[float] = []
             t0_all = time.perf_counter()
-            for cid in test_cases:
-                inc = inc_by_case[cid]
-                inj_ts = inc.fault_injection_time
-                if inj_ts is None:
-                    continue
-                rc_prefix = (inc.ground_truth_root_cause or "").lower()
+            for cid, inj_ts, win_recs in case_windows:
                 z_det = RollingZScoreDetector(window_size=20, min_observations=8, z_threshold=3.0)
                 ew_det = EWMADetector(alpha=0.3, min_observations=8, deviation_sigma=3.0)
                 ph_det = PageHinkleyDetector(delta=0.05, lambda_threshold=8.0, min_observations=8)
                 rule_eng = DetectionEngine(enable_statistical=False, enable_ml=False)
                 first_tp = None
 
-                for rec in re2.iter_records("metrics", limit=1000, case_id=cid):
-                    mname = str(getattr(rec, "metric_name", "")).lower()
-                    if rc_prefix and rc_prefix not in mname:
-                        continue
+                for rec in win_recs:
                     env = strip_ground_truth_from_envelope(
                         enricher.enrich(rec, source_type="offline_eval", source="rcaeval_re2", correlation_id=cid)
                     )
@@ -322,10 +405,10 @@ def evaluate_detection_suite(
             dur = time.perf_counter() - t0_all
             records.append(
                 _build_detection_record(
-                    experiment_id=f"{experiment_prefix}-RE2-{det_name.upper()}",
+                    experiment_id=f"{experiment_prefix}-RE2-{det_name.upper()}-AUDITED",
                     category="held_out_dataset",
                     dataset="rcaeval_re2",
-                    split=f"test_{len(test_cases)}_grouped_cases",
+                    split=f"test_{len(case_windows)}_fault_window_360s",
                     detector_name=det_name,
                     y_true=y_t,
                     y_pred=y_p,
@@ -334,7 +417,11 @@ def evaluate_detection_suite(
                     delays_s=delays,
                     duration_s=dur,
                     rss_mb=proc.memory_info().rss / (1024 * 1024),
-                    notes="Compatible held-out RCAEval RE2 test split; zero train-test overlap or label exposure.",
+                    audit_classification="WINDOW_ALIGNED_AUDITED",
+                    notes=(
+                        "Fixed pre-injection limit=1000 truncation bug; evaluates [-180s,+180s] fault window "
+                        "without tuning detector thresholds on test split."
+                    ),
                 )
             )
 
@@ -387,7 +474,19 @@ def evaluate_detection_suite(
                 delays_s=[],
                 duration_s=dur,
                 rss_mb=proc.memory_info().rss / (1024 * 1024),
-                notes="Exploratory bounded slice; labels align with ground-truth fault windows where present.",
+                audit_classification=(
+                    "TIMEZONE_AND_WINDOW_MISMATCH_CST_VS_UTC"
+                    if ds_id == "aiops_challenge_2020"
+                    else "FLATLINE_METRIC_STREAM_MISMATCH"
+                ),
+                notes=(
+                    "First 600 metric epochs (16:00-16:04 UTC) precede CST naive fault CSV timestamps (0 positives)."
+                    if ds_id == "aiops_challenge_2020"
+                    else (
+                        "Valid zero-F1: first 600 rows only cover constant "
+                        "istio_tcp_connections_opened_total=2.0 during a cpu fault."
+                    )
+                ),
             )
         )
 

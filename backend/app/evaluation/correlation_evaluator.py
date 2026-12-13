@@ -28,16 +28,60 @@ if str(REPO_ROOT) not in sys.path:
 from simulator.scenarios.sre_scenarios import build_all_sre_scenarios  # noqa: E402
 
 
-def _pairwise_and_cluster_metrics(
+def compute_correlation_cluster_metrics(
     true_labels: list[str],
     pred_clusters: list[str],
-) -> tuple[float, float, float, float, MetricValue, MetricValue]:
-    """Compute Pairwise P/R/F1, Cluster Purity, Adjusted Rand Index, and Normalized Mutual Info."""
-    n = len(true_labels)
-    if n < 2:
-        return 1.0, 1.0, 1.0, 1.0, "NOT_APPLICABLE", "NOT_APPLICABLE"
+) -> dict[str, float | int | MetricValue]:
+    """Compute bounded [0, 1] pairwise/cluster metrics, ARI, NMI, and zero-denominator-safe rates.
 
-    tp_pair = fp_pair = fn_pair = 0
+    - ``over_merging_rate``: fraction [0, 1] of predicted clusters containing >1 true incident label.
+    - ``pairwise_false_merge_rate``: fp_pair / (fp_pair + tn_pair) in [0, 1] (0.0 if denominator is 0).
+    - ``under_merging_rate``: fn_pair / (tp_pair + fn_pair) = 1 - pairwise_recall in [0, 1] (0.0 if 0 true pairs).
+    """
+    n = len(true_labels)
+    if n == 0:
+        return {
+            "tp_pair": 0,
+            "fp_pair": 0,
+            "fn_pair": 0,
+            "tn_pair": 0,
+            "pairwise_precision": 1.0,
+            "pairwise_recall": 1.0,
+            "pairwise_f1": 1.0,
+            "cluster_purity": 1.0,
+            "adjusted_rand_index": "NOT_APPLICABLE",
+            "normalized_mutual_info": "NOT_APPLICABLE",
+            "over_merging_rate": 0.0,
+            "pairwise_false_merge_rate": 0.0,
+            "under_merging_rate": 0.0,
+        }
+
+    clusters: dict[str, dict[str, int]] = {}
+    for t_lbl, c_lbl in zip(true_labels, pred_clusters, strict=True):
+        clusters.setdefault(c_lbl, {})[t_lbl] = clusters.setdefault(c_lbl, {}).get(t_lbl, 0) + 1
+    correct = sum(max(counts.values()) for counts in clusters.values())
+    purity = correct / n
+    impure_clusters = sum(1 for counts in clusters.values() if len(counts) > 1)
+    over_merging_rate = impure_clusters / len(clusters) if clusters else 0.0
+
+    if n < 2:
+        return {
+            "tp_pair": 0,
+            "fp_pair": 0,
+            "fn_pair": 0,
+            "tn_pair": 0,
+            "pairwise_precision": 1.0,
+            "pairwise_recall": 1.0,
+            "pairwise_f1": 1.0,
+            "cluster_purity": round(purity, 4),
+            "adjusted_rand_index": "NOT_APPLICABLE",
+            "normalized_mutual_info": "NOT_APPLICABLE",
+            "over_merging_rate": round(over_merging_rate, 4),
+            "pairwise_false_merge_rate": 0.0,
+            "under_merging_rate": 0.0,
+        }
+
+    tp_pair = fp_pair = fn_pair = tn_pair = 0
     for i, j in combinations(range(n), 2):
         same_true = true_labels[i] == true_labels[j]
         same_pred = pred_clusters[i] == pred_clusters[j]
@@ -47,17 +91,14 @@ def _pairwise_and_cluster_metrics(
             fp_pair += 1
         elif same_true and not same_pred:
             fn_pair += 1
+        else:
+            tn_pair += 1
 
     p_prec = tp_pair / (tp_pair + fp_pair) if (tp_pair + fp_pair) > 0 else 0.0
     p_rec = tp_pair / (tp_pair + fn_pair) if (tp_pair + fn_pair) > 0 else 0.0
     p_f1 = (2 * p_prec * p_rec / (p_prec + p_rec)) if (p_prec + p_rec) > 0 else 0.0
-
-    # Cluster purity
-    clusters: dict[str, dict[str, int]] = {}
-    for t_lbl, c_lbl in zip(true_labels, pred_clusters, strict=True):
-        clusters.setdefault(c_lbl, {})[t_lbl] = clusters.setdefault(c_lbl, {}).get(t_lbl, 0) + 1
-    correct = sum(max(counts.values()) for counts in clusters.values())
-    purity = correct / n
+    pairwise_false_merge = fp_pair / (fp_pair + tn_pair) if (fp_pair + tn_pair) > 0 else 0.0
+    under_merging_rate = fn_pair / (tp_pair + fn_pair) if (tp_pair + fn_pair) > 0 else 0.0
 
     ari: MetricValue = "NOT_APPLICABLE"
     nmi: MetricValue = "NOT_APPLICABLE"
@@ -65,7 +106,37 @@ def _pairwise_and_cluster_metrics(
         ari = round(float(adjusted_rand_score(true_labels, pred_clusters)), 4)
         nmi = round(float(normalized_mutual_info_score(true_labels, pred_clusters)), 4)
 
-    return round(p_prec, 4), round(p_rec, 4), round(p_f1, 4), round(purity, 4), ari, nmi
+    return {
+        "tp_pair": tp_pair,
+        "fp_pair": fp_pair,
+        "fn_pair": fn_pair,
+        "tn_pair": tn_pair,
+        "pairwise_precision": round(p_prec, 4),
+        "pairwise_recall": round(p_rec, 4),
+        "pairwise_f1": round(p_f1, 4),
+        "cluster_purity": round(purity, 4),
+        "adjusted_rand_index": ari,
+        "normalized_mutual_info": nmi,
+        "over_merging_rate": round(over_merging_rate, 4),
+        "pairwise_false_merge_rate": round(pairwise_false_merge, 4),
+        "under_merging_rate": round(under_merging_rate, 4),
+    }
+
+
+def _pairwise_and_cluster_metrics(
+    true_labels: list[str],
+    pred_clusters: list[str],
+) -> tuple[float, float, float, float, MetricValue, MetricValue]:
+    """Compute Pairwise P/R/F1, Cluster Purity, Adjusted Rand Index, and Normalized Mutual Info."""
+    m = compute_correlation_cluster_metrics(true_labels, pred_clusters)
+    return (
+        float(m["pairwise_precision"]),
+        float(m["pairwise_recall"]),
+        float(m["pairwise_f1"]),
+        float(m["cluster_purity"]),
+        m["adjusted_rand_index"],
+        m["normalized_mutual_info"],
+    )
 
 
 def _pct(vals: list[float], q: float) -> float:
@@ -154,8 +225,6 @@ def evaluate_correlation_suite(
     total_candidates = 0
     matched_incidents = 0
     dup_candidates = 0
-    over_merged = 0
-    under_merged = 0
 
     for scen in scenarios:
         eng = DetectionEngine()
@@ -171,7 +240,6 @@ def evaluate_correlation_suite(
             matched_incidents += 1
         elif len(cands) > 1:
             dup_candidates += len(cands) - 1
-            under_merged += len(cands) - 1
 
         sig_to_cand: dict[str, str] = {}
         for c in cands:
@@ -181,7 +249,7 @@ def evaluate_correlation_suite(
             true_signal_labels.append(scen.scenario_id)
             pred_signal_clusters.append(sig_to_cand.get(sig.signal_id, f"{scen.scenario_id}:unclustered"))
 
-    p_prec, p_rec, p_f1, purity, ari, nmi = _pairwise_and_cluster_metrics(true_signal_labels, pred_signal_clusters)
+    cm = compute_correlation_cluster_metrics(true_signal_labels, pred_signal_clusters)
     records.append(
         CorrelationBenchmarkRecord(
             experiment_id=f"{experiment_prefix}-SYNTH",
@@ -191,19 +259,26 @@ def evaluate_correlation_suite(
             expected_incidents=len(scenarios),
             created_candidates=total_candidates,
             matched_incidents=matched_incidents,
-            pairwise_precision=p_prec,
-            pairwise_recall=p_rec,
-            pairwise_f1=p_f1,
-            cluster_purity=purity,
-            adjusted_rand_index=ari,
-            normalized_mutual_info=nmi,
-            duplicate_incident_rate=round(dup_candidates / max(1, total_candidates), 4),
-            over_merging_rate=round(over_merged / max(1, len(scenarios)), 4),
-            under_merging_rate=round(under_merged / max(1, len(scenarios)), 4),
+            pairwise_precision=float(cm["pairwise_precision"]),
+            pairwise_recall=float(cm["pairwise_recall"]),
+            pairwise_f1=float(cm["pairwise_f1"]),
+            cluster_purity=float(cm["cluster_purity"]),
+            adjusted_rand_index=cm["adjusted_rand_index"],
+            normalized_mutual_info=cm["normalized_mutual_info"],
+            duplicate_incident_rate=round(dup_candidates / max(1, total_candidates), 4)
+            if total_candidates > 0
+            else 0.0,
+            over_merging_rate=float(cm["over_merging_rate"]),
+            pairwise_false_merge_rate=float(cm["pairwise_false_merge_rate"]),
+            under_merging_rate=float(cm["under_merging_rate"]),
+            excess_candidates_per_incident=round(max(0, total_candidates - len(scenarios)) / max(1, len(scenarios)), 4),
             p50_latency_ms=_pct(lats, 0.50),
             p95_latency_ms=_pct(lats, 0.95),
             temporal_only_merge_blocked=temporal_blocked,
-            notes="Evaluates pairwise signal grouping and verifies unrelated simultaneous faults remain separate.",
+            notes=(
+                "under_merging_rate=fn_pair/(tp_pair+fn_pair) in [0,1]; "
+                "over_merging_rate=impure_clusters/total_clusters in [0,1]."
+            ),
         )
     )
 
@@ -216,6 +291,7 @@ def evaluate_correlation_suite(
         enricher = DeterministicEventEnricher(environment="phase09_corr")
         test_cases = [c for c in splits.test_ids if c in inc_by_case][:rcaeval_cases]
 
+        # 2a. Audited fault-window [-180s, +180s] correlation across held-out cases (untruncated, no label leakage)
         true_r: list[str] = []
         pred_r: list[str] = []
         r_lats: list[float] = []
@@ -223,10 +299,24 @@ def evaluate_correlation_suite(
         r_matched = 0
         r_dup = 0
         for cid in test_cases:
+            inc = inc_by_case[cid]
+            inj_ts = inc.fault_injection_time
+            if inj_ts is None:
+                continue
+            rc_prefix = (inc.ground_truth_root_cause or "").lower()
             eng = DetectionEngine(enable_ml=False)
             case_sigs: list[DetectionSignal] = []
             t0 = time.perf_counter()
-            for rec in re2.iter_records("metrics", limit=600, case_id=cid):
+            for rec in re2.iter_records("metrics", case_id=cid):
+                mname = str(getattr(rec, "metric_name", "")).lower()
+                if rc_prefix and rc_prefix not in mname:
+                    continue
+                rec_ts = getattr(rec, "timestamp", None)
+                if not isinstance(rec_ts, datetime):
+                    continue
+                delta_s = (rec_ts - inj_ts).total_seconds()
+                if delta_s < -180.0 or delta_s > 180.0:
+                    continue
                 env = strip_ground_truth_from_envelope(
                     enricher.enrich(rec, source_type="offline_eval", source="rcaeval_re2", correlation_id=cid)
                 )
@@ -247,29 +337,34 @@ def evaluate_correlation_suite(
                 true_r.append(cid)
                 pred_r.append(sig_to_c.get(sig.signal_id, f"{cid}:none"))
 
-        pp, pr, pf, pu, r_ari, r_nmi = _pairwise_and_cluster_metrics(true_r, pred_r)
+        rm = compute_correlation_cluster_metrics(true_r, pred_r)
         records.append(
             CorrelationBenchmarkRecord(
-                experiment_id=f"{experiment_prefix}-RE2-HELD-OUT",
+                experiment_id=f"{experiment_prefix}-RE2-HELD-OUT-AUDITED",
                 category="held_out_dataset",
                 dataset="rcaeval_re2",
-                split=f"test_{len(test_cases)}_cases",
+                split=f"test_{len(test_cases)}_fault_window_360s",
                 expected_incidents=len(test_cases),
                 created_candidates=r_cands,
                 matched_incidents=r_matched,
-                pairwise_precision=pp,
-                pairwise_recall=pr,
-                pairwise_f1=pf,
-                cluster_purity=pu,
-                adjusted_rand_index=r_ari,
-                normalized_mutual_info=r_nmi,
-                duplicate_incident_rate=round(r_dup / max(1, r_cands), 4),
-                over_merging_rate=0.0,
-                under_merging_rate=round(max(0, r_cands - len(test_cases)) / max(1, len(test_cases)), 4),
+                pairwise_precision=float(rm["pairwise_precision"]),
+                pairwise_recall=float(rm["pairwise_recall"]),
+                pairwise_f1=float(rm["pairwise_f1"]),
+                cluster_purity=float(rm["cluster_purity"]),
+                adjusted_rand_index=rm["adjusted_rand_index"],
+                normalized_mutual_info=rm["normalized_mutual_info"],
+                duplicate_incident_rate=round(r_dup / max(1, r_cands), 4) if r_cands > 0 else 0.0,
+                over_merging_rate=float(rm["over_merging_rate"]),
+                pairwise_false_merge_rate=float(rm["pairwise_false_merge_rate"]),
+                under_merging_rate=float(rm["under_merging_rate"]),
+                excess_candidates_per_incident=round(max(0, r_cands - len(test_cases)) / max(1, len(test_cases)), 4),
                 p50_latency_ms=_pct(r_lats, 0.50),
                 p95_latency_ms=_pct(r_lats, 0.95),
                 temporal_only_merge_blocked=temporal_blocked,
-                notes="Bounded held-out RCAEval RE2 cases; each case evaluated independently.",
+                notes=(
+                    "Audited [-180s, +180s] fault window around injection timestamp; "
+                    "corrects pre-injection limit=600 truncation and computes [0,1] under_merging_rate."
+                ),
             )
         )
 

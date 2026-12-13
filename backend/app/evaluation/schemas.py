@@ -185,11 +185,12 @@ class DetectionBenchmarkRecord(BaseModel):
     p95_latency_ms: float
     rss_mb: float
     cpu_percent: MetricValue = "NOT_MEASURED"
+    audit_classification: str = "VERIFIED"
     notes: str = ""
 
 
 class CorrelationBenchmarkRecord(BaseModel):
-    """Clustering and incident correlation quality metrics."""
+    """Clustering and incident correlation quality metrics with explicit units and denominators."""
 
     experiment_id: str
     category: EvaluationCategory
@@ -205,8 +206,20 @@ class CorrelationBenchmarkRecord(BaseModel):
     adjusted_rand_index: MetricValue
     normalized_mutual_info: MetricValue
     duplicate_incident_rate: float
-    over_merging_rate: float
-    under_merging_rate: float
+    over_merging_rate: float = Field(
+        description="Proportion [0, 1] of predicted clusters containing signals from >1 true incident.",
+    )
+    pairwise_false_merge_rate: float = Field(
+        default=0.0,
+        description="Proportion [0, 1] of distinct-incident pairs merged (fp_pair / (fp_pair + tn_pair)).",
+    )
+    under_merging_rate: float = Field(
+        description="Proportion [0, 1] of same-incident pairs split (fn_pair / (tp_pair + fn_pair)).",
+    )
+    excess_candidates_per_incident: float = Field(
+        default=0.0,
+        description="Extra candidates/incident: max(0, created_candidates - expected_incidents) / expected.",
+    )
     p50_latency_ms: float
     p95_latency_ms: float
     temporal_only_merge_blocked: bool = True

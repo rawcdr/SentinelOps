@@ -122,7 +122,7 @@ export interface PaginatedEvidenceResponse {
   incident_id: string;
   total: number;
   count: number;
-  items: EvidenceSchema[];
+  evidence: EvidenceSchema[];
 }
 
 export interface IncidentStatistics {

@@ -135,10 +135,10 @@ describe("SentinelOps Incident Command Center Phase 08", () => {
         return jsonResponse({ incident_id: "inc-1", total: 1, count: 1, events: [{ id: "e1", incident_id: "inc-1", event_type: "INCIDENT_CREATED", actor: "detector", reason: "CPU saturated", timestamp: "2026-12-13T12:00:00Z", metadata: {} }] });
       }
       if (url.includes("/api/v1/incidents/inc-1/evidence")) {
-        return jsonResponse({ incident_id: "inc-1", total: 1, count: 1, items: [{ id: "ev1", incident_id: "inc-1", evidence_type: "detection_signal", source_event_id: "evt-1", service_name: "checkout-service", timestamp: "2026-12-13T12:00:00Z", summary: "Observed CPU 95%", structured_payload: {}, provenance: {}, created_at: "2026-12-13T12:00:00Z" }] });
+        return jsonResponse({ incident_id: "inc-1", total: 1, count: 1, evidence: [{ id: "ev1", incident_id: "inc-1", evidence_type: "detection_signal", source_event_id: "evt-1", service_name: "checkout-service", timestamp: "2026-12-13T12:00:00Z", summary: "Observed CPU 95%", structured_payload: {}, provenance: {}, created_at: "2026-12-13T12:00:00Z" }] });
       }
       if (url.includes("/api/v1/incidents/inc-1/signals")) {
-        return jsonResponse({ incident_id: "inc-1", total: 1, count: 1, items: [{ id: "ev1", incident_id: "inc-1", evidence_type: "detection_signal", source_event_id: "evt-1", service_name: "checkout-service", timestamp: "2026-12-13T12:00:00Z", summary: "CPU 95% threshold violated", structured_payload: {}, provenance: {}, created_at: "2026-12-13T12:00:00Z" }] });
+        return jsonResponse({ incident_id: "inc-1", total: 1, count: 1, evidence: [{ id: "ev1", incident_id: "inc-1", evidence_type: "detection_signal", source_event_id: "evt-1", service_name: "checkout-service", timestamp: "2026-12-13T12:00:00Z", summary: "CPU 95% threshold violated", structured_payload: {}, provenance: {}, created_at: "2026-12-13T12:00:00Z" }] });
       }
       if (url.includes("/api/v1/incidents/inc-1")) {
         return jsonResponse(SAMPLE_INCIDENT);

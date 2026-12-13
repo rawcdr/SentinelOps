@@ -157,10 +157,10 @@ export function IncidentDetailPage() {
       <section className="grid-2">
         <div className="card stack">
           <h2 className="card-title">Observed Symptoms (Detection Signals)</h2>
-          {(signalsQuery.data?.items ?? []).length === 0 ? (
+          {(signalsQuery.data?.evidence ?? []).length === 0 ? (
             <EmptyState message="No detection signal evidence recorded." />
           ) : (
-            (signalsQuery.data?.items ?? []).map((sig) => (
+            (signalsQuery.data?.evidence ?? []).map((sig) => (
               <div key={sig.id} className="state-panel stack">
                 <div className="toolbar" style={{ justifyContent: "space-between" }}>
                   <span className="mono small">{sig.service_name}</span>
@@ -174,10 +174,10 @@ export function IncidentDetailPage() {
 
         <div className="card stack">
           <h2 className="card-title">Confirmed Supporting Evidence ({inc.evidence_count})</h2>
-          {(evidenceQuery.data?.items ?? []).length === 0 ? (
+          {(evidenceQuery.data?.evidence ?? []).length === 0 ? (
             <EmptyState message="No confirmed evidence records linked." />
           ) : (
-            (evidenceQuery.data?.items ?? []).slice(0, 8).map((ev) => (
+            (evidenceQuery.data?.evidence ?? []).slice(0, 8).map((ev) => (
               <div key={ev.id} className="state-panel stack">
                 <div className="toolbar" style={{ justifyContent: "space-between" }}>
                   <span className="mono small">

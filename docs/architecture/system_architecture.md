@@ -69,7 +69,7 @@ flowchart TB
 | Ingestion & Processing | `services/ingestion/`, `services/event_processor/` | Canonical telemetry validation, normalization, JetStream publish/consume, idempotency |
 | Detection & Correlation | `backend/app/detection/`, `services/detection/` | YAML-configured rule engine, rolling Z-Score/EWMA/Page-Hinkley, optional `IsolationForest`, log/trace analyzers, dependency-aware `CorrelationEngine`, deterministic severity/confidence without Ollama dependency |
 | Incident Management | `backend/app/incidents/`, `backend/alembic/`, `services/incident_manager/` | PostgreSQL 16 + Alembic persistence (`INC-XXXXXX`), fingerprint deduplication, strict 7-state lifecycle, append-only timeline, provenance-backed evidence, service dependency registry, and NATS `detection.candidates` durable consumer |
-| Agent Orchestration | `agents/`, `workflows/`, `services/agent_orchestrator/` | LangGraph state graph, typed tool contracts, checkpointing, shared Ollama client |
+| Agent Orchestration | `backend/app/investigations/`, `agents/`, `workflows/`, `services/agent_orchestrator/` | LangGraph `StateGraph` (`triage`, parallel `metrics`/`logs`/`traces`, `rca`, `critic`), shared `Ollama` (`llama3.2:3b`) singleton, 10 read-only tools, PostgreSQL checkpointing (`0002_phase05_investigations`), and `/api/v1/investigations/*` async API |
 | Policy & Remediation | `services/remediation/` | Allowlisted action registry, target/permission checks, human approval, dry-run, rollback |
 | Recovery Verification | `services/recovery_verifier/` | Independent post-remediation checks and recovery classification |
 | Telemetry Simulator | `simulator/` | Reproducible fault scenarios and synthetic telemetry replay |

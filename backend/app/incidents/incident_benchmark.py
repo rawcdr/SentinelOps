@@ -89,7 +89,7 @@ def _make_candidate(
     )
 
 
-def run_phase04_benchmark() -> dict[str, Any]:
+def run_incident_benchmark() -> dict[str, Any]:
     """Execute reproducible Phase 04 Postgres, API, Evidence, Lifecycle & NATS benchmarks."""
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", PG_URL)
@@ -331,4 +331,4 @@ def run_phase04_benchmark() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_phase04_benchmark(), indent=2))
+    print(json.dumps(run_incident_benchmark(), indent=2))

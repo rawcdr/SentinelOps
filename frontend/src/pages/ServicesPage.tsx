@@ -52,7 +52,7 @@ export function ServicesPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Services &amp; Dependency Topology</h1>
-          <p className="page-subtitle">Authoritative Phase 04 service registry ownership, criticality &amp; dependency graph</p>
+          <p className="page-subtitle">Authoritative service registry ownership, criticality &amp; dependency graph</p>
         </div>
         <StaleDataBanner updatedAt={servicesQuery.dataUpdatedAt} isFetching={servicesQuery.isFetching} onRefresh={() => void servicesQuery.refetch()} />
       </div>

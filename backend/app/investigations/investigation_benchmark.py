@@ -253,7 +253,7 @@ def _run_historical_rcaeval(
     }
 
 
-def run_phase05_benchmark() -> dict[str, Any]:
+def run_investigation_benchmark() -> dict[str, Any]:
     """Execute reproducible Phase 05 evaluation: Mocked, RCAEval RE2, Faults & Real Ollama."""
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", PG_URL)
@@ -381,4 +381,4 @@ def run_phase05_benchmark() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_phase05_benchmark(), indent=2))
+    print(json.dumps(run_investigation_benchmark(), indent=2))

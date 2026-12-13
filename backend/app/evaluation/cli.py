@@ -1,4 +1,4 @@
-"""Reproducible CLI interface for Phase 09 evaluation suites."""
+"""Reproducible CLI interface for SentinelOps evaluation suites."""
 
 from __future__ import annotations
 
@@ -9,21 +9,21 @@ from pathlib import Path
 from typing import cast
 
 from app.evaluation.registry import SUITE_DESCRIPTIONS
-from app.evaluation.report_generator import export_phase09_artifacts
+from app.evaluation.report_generator import export_evaluation_artifacts
 from app.evaluation.schemas import EvaluationSuiteName
-from app.evaluation.service import Phase09EvaluationService
+from app.evaluation.service import EvaluationSuiteService
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.evaluation.cli",
-        description="SentinelOps Phase 09 End-to-End Evaluation & Benchmark CLI",
+        description="SentinelOps End-to-End Evaluation & Benchmark CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="List available evaluation suites")
 
-    run_p = sub.add_parser("run", help="Execute a Phase 09 evaluation suite")
+    run_p = sub.add_parser("run", help="Execute a SentinelOps evaluation suite")
     run_p.add_argument(
         "--suite",
         required=True,
@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name:20s} {desc}")
         return 0
 
-    svc = Phase09EvaluationService()
+    svc = EvaluationSuiteService()
     suite = cast(EvaluationSuiteName, args.suite)
     report = svc.run_suite(
         suite,
@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         metrics_root = svc.settings.resolved_metrics_dir
         phase09_dir = args.out_dir or (metrics_root / "phase_09_evaluation")
         reports_dir = metrics_root / "reports"
-        written = export_phase09_artifacts(report, phase09_dir=phase09_dir, reports_dir=reports_dir)
+        written = export_evaluation_artifacts(report, phase09_dir=phase09_dir, reports_dir=reports_dir)
         print(
             json.dumps(
                 {

@@ -46,7 +46,7 @@ def _pct(vals: list[float], q: float) -> float:
     return round(s[min(len(s) - 1, int(q * (len(s) - 1)))], 4)
 
 
-def run_phase06_benchmark() -> dict[str, Any]:
+def run_remediation_benchmark() -> dict[str, Any]:
     """Execute reproducible Phase 06 governance benchmark against live PostgreSQL 16 & simulated infra."""
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", PG_URL)
@@ -337,4 +337,4 @@ def run_phase06_benchmark() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_phase06_benchmark(), indent=2))
+    print(json.dumps(run_remediation_benchmark(), indent=2))

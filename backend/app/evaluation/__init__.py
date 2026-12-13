@@ -1,4 +1,4 @@
-"""Phase 09 End-to-End Evaluation, Benchmarking & Performance Optimization Framework."""
+"""End-to-End Evaluation, Benchmarking & Performance Optimization Framework."""
 
 from app.evaluation.schemas import (
     BootstrapCI,
@@ -9,17 +9,17 @@ from app.evaluation.schemas import (
     E2EScenarioOutcome,
     EvaluationCategory,
     EvaluationSuiteName,
+    EvaluationSuiteReport,
     EvidenceGroundingRecord,
     ExperimentMetadata,
     FailureInjectionOutcome,
     InvestigationBenchmarkRecord,
     PerformanceBenchmarkRecord,
-    Phase09EvaluationReport,
     RecoveryBenchmarkRecord,
     RemediationSafetyCaseResult,
     RemediationSafetySummary,
 )
-from app.evaluation.service import Phase09EvaluationService
+from app.evaluation.service import EvaluationSuiteService
 
 __all__ = [
     "BootstrapCI",
@@ -30,13 +30,13 @@ __all__ = [
     "E2EScenarioOutcome",
     "EvaluationCategory",
     "EvaluationSuiteName",
+    "EvaluationSuiteReport",
+    "EvaluationSuiteService",
     "EvidenceGroundingRecord",
     "ExperimentMetadata",
     "FailureInjectionOutcome",
     "InvestigationBenchmarkRecord",
     "PerformanceBenchmarkRecord",
-    "Phase09EvaluationReport",
-    "Phase09EvaluationService",
     "RecoveryBenchmarkRecord",
     "RemediationSafetyCaseResult",
     "RemediationSafetySummary",

@@ -155,7 +155,7 @@ async def _probe_nats_reconnect_and_publish(verif_ids: list[str]) -> dict[str, A
         await mgr.close()
 
 
-def run_phase07_benchmark() -> dict[str, Any]:
+def run_recovery_benchmark() -> dict[str, Any]:
     """Run reproducible Phase 07 synthetic recovery, SLO, resilience, security, and API benchmark."""
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", PG_URL)
@@ -369,4 +369,4 @@ def run_phase07_benchmark() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_phase07_benchmark(), indent=2))
+    print(json.dumps(run_recovery_benchmark(), indent=2))

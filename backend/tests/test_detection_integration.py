@@ -1,4 +1,4 @@
-"""Integration tests for Phase 03 offline dataset evaluation and optional NATS consumer."""
+"""Integration tests for offline dataset detection evaluation and optional NATS consumer."""
 
 import asyncio
 import os
@@ -8,7 +8,7 @@ import uuid
 import pytest
 from app.config.settings import Settings
 from app.detection.engine.detection_engine import DetectionEngine
-from app.detection.evaluation.phase03_evaluator import evaluate_rcaeval_and_ml
+from app.detection.evaluation.detection_suite_evaluator import evaluate_rcaeval_and_ml
 from app.detection.services.detection_publisher import NatsDetectionPublisher
 from app.detection.services.telemetry_consumer import DetectionTelemetryConsumer
 from app.telemetry.messaging.nats_client import NatsJetStreamManager

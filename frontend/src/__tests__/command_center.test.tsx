@@ -89,7 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("SentinelOps Incident Command Center Phase 08", () => {
+describe("SentinelOps Incident Command Center", () => {
   it("renders main overview KPIs, navigation, and handles API errors gracefully", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

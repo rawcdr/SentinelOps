@@ -46,7 +46,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description="Autonomous SRE Incident Commander — Phase 05 Multi-Agent Investigation & RCA API",
+        description=(
+            "Autonomous SRE Incident Commander — Detection, Investigation, " "Controlled Remediation & Recovery API"
+        ),
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings

@@ -1,4 +1,4 @@
-"""Orchestrating service for reproducible Phase 09 evaluation suites."""
+"""Orchestrating service for reproducible SentinelOps evaluation suites."""
 
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from app.evaluation.schemas import (
     BootstrapCI,
     EvaluationCategory,
     EvaluationSuiteName,
+    EvaluationSuiteReport,
     ExperimentMetadata,
-    Phase09EvaluationReport,
     compute_bootstrap_ci,
 )
 
@@ -36,8 +36,8 @@ HARDWARE_LIMITATIONS_NOTE = (
 )
 
 
-class Phase09EvaluationService:
-    """Reproducible runner executing individual or full Phase 09 evaluation suites."""
+class EvaluationSuiteService:
+    """Reproducible runner executing individual or full SentinelOps evaluation suites."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -51,14 +51,14 @@ class Phase09EvaluationService:
         rcaeval_test_cases: int = 10,
         loghub_limit: int = 800,
         cancel_event: threading.Event | None = None,
-    ) -> Phase09EvaluationReport:
+    ) -> EvaluationSuiteReport:
         """Execute ``suite`` with reproducible provenance metadata and strict category separation."""
         run_ts = datetime.now(UTC)
         stamp = run_ts.strftime("%Y%m%dT%H%M%SZ")
-        exp_id = f"EXP-P09-{suite.upper()}-{stamp}"
+        exp_id = f"EXP-EVAL-{suite.upper()}-{stamp}"
         git_sha = resolve_git_commit(self.settings.repo_root)
 
-        report = Phase09EvaluationReport(
+        report = EvaluationSuiteReport(
             suite=suite,
             experiment_id=exp_id,
             timestamp_utc=run_ts,

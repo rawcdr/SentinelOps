@@ -1,4 +1,4 @@
-"""Phase 09 Unit, Anti-Leakage, E2E, Safety, Resilience & Reporting Verification Tests."""
+"""Evaluation Suite Unit, Anti-Leakage, E2E, Safety, Resilience & Reporting Verification Tests."""
 
 from __future__ import annotations
 
@@ -27,9 +27,9 @@ from app.evaluation.performance_evaluator import evaluate_failure_injection_suit
 from app.evaluation.recovery_evaluator import evaluate_recovery_suite
 from app.evaluation.registry import EvaluationCancelledError
 from app.evaluation.remediation_evaluator import evaluate_remediation_safety_suite
-from app.evaluation.report_generator import export_phase09_artifacts
+from app.evaluation.report_generator import export_evaluation_artifacts
 from app.evaluation.schemas import compute_bootstrap_ci
-from app.evaluation.service import Phase09EvaluationService
+from app.evaluation.service import EvaluationSuiteService
 from app.evaluation.splitting import grouped_train_val_test_split, verify_disjoint_splits
 from app.telemetry.schemas.envelope import TelemetryEnvelope
 
@@ -186,7 +186,7 @@ def test_e2e_12_scenarios_and_failure_injection() -> None:
 
 def test_service_cancellation_cli_and_report_export(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Verify evaluation cancellation, CLI list/run, and artifact export cleanly."""
-    svc = Phase09EvaluationService(Settings(app_env="test", nats_enabled=False))
+    svc = EvaluationSuiteService(Settings(app_env="test", nats_enabled=False))
     cancel_evt = threading.Event()
     cancel_evt.set()
     with pytest.raises(EvaluationCancelledError):
@@ -203,7 +203,7 @@ def test_service_cancellation_cli_and_report_export(tmp_path: Path, capsys: pyte
 
     p09_dir = tmp_path / "phase_09_evaluation"
     rep_dir = tmp_path / "reports"
-    paths = export_phase09_artifacts(report, phase09_dir=p09_dir, reports_dir=rep_dir)
+    paths = export_evaluation_artifacts(report, phase09_dir=p09_dir, reports_dir=rep_dir)
     assert paths["metrics_json"].exists()
     assert (p09_dir / "remediation_safety_metrics.csv").exists()
     assert (rep_dir / "final_benchmark_report.md").exists()

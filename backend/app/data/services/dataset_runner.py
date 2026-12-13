@@ -28,8 +28,8 @@ class RunMeasurement:
     output_bytes: int
 
 
-def run_phase01_pipeline(sample_limit: int = 500) -> dict[str, Any]:
-    """Execute bounded Phase 01 sample ingestion, schema export, and validation."""
+def run_dataset_pipeline(sample_limit: int = 500) -> dict[str, Any]:
+    """Execute bounded sample dataset ingestion, schema export, and validation."""
     settings = Settings()
     periph = settings.resolved_peripherals_dir
     data_root = settings.resolved_data_dir
@@ -124,5 +124,5 @@ def run_phase01_pipeline(sample_limit: int = 500) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    summary = run_phase01_pipeline(sample_limit=500)
+    summary = run_dataset_pipeline(sample_limit=500)
     print(json.dumps(summary, indent=2))

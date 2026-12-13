@@ -396,8 +396,8 @@ class PerformanceBenchmarkRecord(BaseModel):
     gpu_vram_used_mb: MetricValue = "NOT_MEASURED"
 
 
-class Phase09EvaluationReport(BaseModel):
-    """Master reproducible artifact returned by Phase09EvaluationService."""
+class EvaluationSuiteReport(BaseModel):
+    """Master reproducible artifact returned by EvaluationSuiteService."""
 
     suite: EvaluationSuiteName
     experiment_id: str

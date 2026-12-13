@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Artifact CSV, JSON, and Markdown Report Generator strictly grounded in Phase09EvaluationReport."""
+"""Artifact CSV, JSON, and Markdown Report Generator strictly grounded in EvaluationSuiteReport."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.schemas import Phase09EvaluationReport
+from app.evaluation.schemas import EvaluationSuiteReport
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
@@ -20,8 +20,8 @@ def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) ->
             writer.writerow({k: row.get(k, "") for k in fieldnames})
 
 
-def export_phase09_artifacts(
-    report: Phase09EvaluationReport,
+def export_evaluation_artifacts(
+    report: EvaluationSuiteReport,
     *,
     phase09_dir: Path,
     reports_dir: Path,
@@ -383,7 +383,7 @@ def export_phase09_artifacts(
     return {"raw_json": raw_json, "metrics_json": metrics_json}
 
 
-def _write_markdown_reports(report: Phase09EvaluationReport, *, reports_dir: Path) -> None:
+def _write_markdown_reports(report: EvaluationSuiteReport, *, reports_dir: Path) -> None:
     """Write final_technical_report.md, final_benchmark_report.md, limitations_and_future_work.md, reproducibility_guide.md."""
     e2e_pass = sum(1 for o in report.e2e_outcomes if o.passed)
     finj_pass = sum(1 for o in report.failure_injection_outcomes if o.passed)

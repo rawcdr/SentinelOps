@@ -126,6 +126,12 @@ class Settings(BaseSettings):
     recovery_slo_error_rate_target: float = Field(default=0.02, ge=0.0, le=1.0)
     nats_recovery_stream_name: str = Field(default="SENTINELOPS_RECOVERY")
 
+    # Phase 08: Platform Observability & Dashboard Query Endpoints (optional local observability stack)
+    prometheus_base_url: str = Field(default="http://127.0.0.1:9090")
+    loki_base_url: str = Field(default="http://127.0.0.1:3100")
+    tempo_base_url: str = Field(default="http://127.0.0.1:3200")
+    otel_health_url: str = Field(default="http://127.0.0.1:13133")
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

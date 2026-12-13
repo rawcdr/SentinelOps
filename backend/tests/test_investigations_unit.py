@@ -291,3 +291,261 @@ def test_investigation_rest_api_duplicate_guard_and_cancellation(tmp_path: Path)
         assert len(client.get(f"/api/v1/investigations/{inv_id}/agents").json()) >= 7
         assert client.get(f"/api/v1/investigations/{inv_id}/report").json()["decision"] == "ACCEPT"
         assert "sentinelops_investigations_total" in client.get("/metrics").text
+
+
+def test_sprint01_strict_schemas_and_empty_rca_rejection() -> None:
+    """Validate strict schema enforcement across valid, missing, invalid JSON, extra keys, and empty RCA."""
+    import json
+    from unittest.mock import MagicMock
+
+    import pytest
+    from app.investigations.llm import MalformedLLMResponseError, SharedOllamaClient
+    from app.investigations.schemas import (
+        CriticVerdict,
+        RCAAnalysisOutput,
+        SpecialistFinding,
+        SpecialistLLMFinding,
+        TriagePlanOutput,
+    )
+    from pydantic import ValidationError
+
+    # 1. Valid strict responses validate cleanly
+    valid_triage = TriagePlanOutput.model_validate_json(
+        json.dumps(
+            {
+                "incident_summary": "High DB pool latency",
+                "priorities": ["Inspect pool"],
+                "focus_agents": ["metrics"],
+                "hypotheses_to_check": ["Pool exhaustion"],
+                "rationale": "Latency matches saturation",
+            }
+        )
+    )
+    assert valid_triage.incident_summary == "High DB pool latency"
+
+    # 2. Missing required fields rejected
+    with pytest.raises(ValidationError):
+        SpecialistLLMFinding.model_validate_json(json.dumps({"evidence_ids": ["ev-1"]}))
+
+    # 3. Invalid JSON rejected cleanly by SharedOllamaClient
+    bad_client = SharedOllamaClient(base_url="http://127.0.0.1:11434", model_name="llama3.2:3b")
+    mock_chat = MagicMock()
+    mock_chat.invoke.return_value = MagicMock(content="{not valid json", response_metadata={})
+    bad_client._get_shared_model = lambda _s, _t: mock_chat  # type: ignore[method-assign]
+    with pytest.raises(MalformedLLMResponseError) as mal_exc:
+        bad_client.invoke_structured(
+            agent_name="trace_agent",
+            system_prompt="test",
+            user_payload={"evidence_items": []},
+            output_schema=SpecialistLLMFinding,
+        )
+    assert mal_exc.value.validation_feedback
+
+    # 4. Extra / misspelled keys rejected (e.g. candidate_root_cause typo & empty default-only RCA)
+    with pytest.raises(ValidationError):
+        RCAAnalysisOutput.model_validate_json(
+            json.dumps(
+                {
+                    "candidate_root_cause": {
+                        "root_cause_description": "Typo key",
+                        "affected_service": "orders",
+                        "reasoning_summary": "x",
+                        "confidence_score": 0.5,
+                        "recommended_next_action": "y",
+                    }
+                }
+            )
+        )
+    with pytest.raises(ValidationError):
+        RCAAnalysisOutput.model_validate_json("{}")
+    with pytest.raises(ValidationError):
+        CriticVerdict.model_validate_json(json.dumps({"decision": "ACCEPT", "rationale": "ok", "extra_field": 1}))
+
+    # Deterministic metadata injection on SpecialistFinding without asking LLM for tool_calls
+    llm_finding = SpecialistLLMFinding(agent_name="LLM Label", summary="DB saturated", evidence_ids=["ev-1", "fake"])
+    domain = SpecialistFinding.from_llm_finding(
+        llm_finding,
+        agent_name="metrics_agent",
+        tool_calls=[{"tool_name": "query_metric_history", "duration_ms": 1.2}],
+        fallback_used=False,
+        grounded_evidence_ids=["ev-1"],
+    )
+    assert domain.agent_name == "metrics_agent"
+    assert domain.evidence_ids == ["ev-1"]
+    assert len(domain.tool_calls) == 1
+    assert domain.fallback_used is False
+
+
+def test_sprint01_retry_feedback_caching_timeout_and_skipped_specialists(tmp_path: Path) -> None:
+    """Verify validation-aware retries, schema-specific caching, timeout wiring, and SKIPPED_NO_EVIDENCE."""
+    import time as pytime
+    from typing import Any
+    from unittest.mock import patch
+
+    from app.investigations.llm import AgentTimeoutError, MalformedLLMResponseError, SharedOllamaClient
+    from app.investigations.schemas import CriticVerdict, RCAAnalysisOutput, SpecialistLLMFinding, TriagePlanOutput
+
+    # 1. Schema-specific client caching shares one base_url+model runtime while caching distinct schemas
+    SharedOllamaClient._instances.clear()
+    c = SharedOllamaClient(base_url="http://127.0.0.1:11434", model_name="llama3.2:3b", num_predict=512)
+    m_triage_1 = c._get_shared_model(TriagePlanOutput, 15.0)
+    m_triage_2 = c._get_shared_model(TriagePlanOutput, 15.0)
+    m_spec = c._get_shared_model(SpecialistLLMFinding, 15.0)
+    m_rca = c._get_shared_model(RCAAnalysisOutput, 15.0)
+    m_crit = c._get_shared_model(CriticVerdict, 15.0)
+    assert m_triage_1 is m_triage_2
+    assert len({id(m_triage_1), id(m_spec), id(m_rca), id(m_crit)}) == 4
+    assert isinstance(m_spec.format, dict) and m_spec.format.get("additionalProperties") is False
+    assert m_spec.num_predict == 512
+
+    # 2. Configured timeout wiring raises AgentTimeoutError cleanly when model stalls
+    slow_client = SharedOllamaClient(
+        base_url="http://127.0.0.1:11434", model_name="llama3.2:3b", default_timeout_s=0.15
+    )
+    with patch.object(slow_client, "_get_shared_model") as mock_get:
+        mock_get.return_value.invoke.side_effect = lambda _msgs: pytime.sleep(0.5)
+        try:
+            slow_client.invoke_structured(
+                agent_name="triage_agent",
+                system_prompt="test",
+                user_payload={},
+                output_schema=TriagePlanOutput,
+                timeout_s=0.15,
+            )
+            raise AssertionError("Expected AgentTimeoutError")
+        except AgentTimeoutError as exc:
+            assert "0.15s" in str(exc)
+
+    # 3. Validation-aware retries NEVER repeat identical prompts after validation failure
+    settings = _sqlite_settings(tmp_path)
+    inc_svc = IncidentService(settings, create_schema_on_startup=True)
+    inc_svc.initialize_schema_and_seed()
+    inc_id = _seed_multimodal_incident(inc_svc, cid="cand-retry-fb")
+
+    class _RecoverOnRetryLLM(MockInvestigationLLM):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen_feedbacks: list[str | None] = []
+
+        def invoke_structured(
+            self,
+            *,
+            agent_name: str,
+            system_prompt: str,
+            user_payload: dict[str, Any],
+            output_schema: type[Any],
+            timeout_s: float = 30.0,
+            retry_feedback: str | None = None,
+        ) -> Any:
+            if agent_name == "rca_agent":
+                self.seen_feedbacks.append(retry_feedback)
+                if len(self.seen_feedbacks) == 1:
+                    raise MalformedLLMResponseError(
+                        "Invalid RCA key",
+                        validation_feedback="candidate_root_cause: Extra inputs are not permitted",
+                    )
+            return super().invoke_structured(
+                agent_name=agent_name,
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+                output_schema=output_schema,
+                timeout_s=timeout_s,
+                retry_feedback=retry_feedback,
+            )
+
+    retry_llm = _RecoverOnRetryLLM()
+    inv_svc = InvestigationService(settings, incident_service=inc_svc, llm=retry_llm)
+    s_rec = inv_svc.start_investigation_record(InvestigationCreateRequest(incident_id=inc_id))
+    d_rec = inv_svc.execute_investigation_sync(s_rec.id)
+    assert d_rec.status == "ACCEPTED"
+    assert retry_llm.seen_feedbacks[0] is None
+    assert retry_llm.seen_feedbacks[1] is not None and "Extra inputs are not permitted" in retry_llm.seen_feedbacks[1]
+
+    # 4. Contradictory evidence recorded & handled by Critic; empty specialists marked SKIPPED_NO_EVIDENCE
+    class _ContradictionAndSingleModalityLLM(MockInvestigationLLM):
+        def invoke_structured(
+            self,
+            *,
+            agent_name: str,
+            system_prompt: str,
+            user_payload: dict[str, Any],
+            output_schema: type[Any],
+            timeout_s: float = 30.0,
+            retry_feedback: str | None = None,
+        ) -> Any:
+            res = super().invoke_structured(
+                agent_name=agent_name,
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+                output_schema=output_schema,
+                timeout_s=timeout_s,
+                retry_feedback=retry_feedback,
+            )
+            if output_schema is CriticVerdict:
+                res.parsed = CriticVerdict(
+                    decision="INSUFFICIENT_EVIDENCE",
+                    verified_evidence_ids=[],
+                    unsupported_claims=[],
+                    contradictions_found=["Upstream latency contradicts healthy DB metrics"],
+                    evidence_completeness_score=0.3,
+                    follow_up_targets=["traces"],
+                    unresolved_questions=["Resolve contradiction"],
+                    rationale="Contradictory findings detected.",
+                )
+            return res
+
+    # Metric-only incident -> log_agent and trace_agent MUST record SKIPPED_NO_EVIDENCE without LLM calls
+    t0 = datetime(2026, 12, 13, 12, 0, 0, tzinfo=UTC)
+    m_sig = DetectionSignal(
+        signal_id="sig-only-m",
+        event_id="evt-only-m",
+        detector_id="rule_cpu",
+        detector_type="rule",
+        timestamp=t0,
+        service_name="orders",
+        host="h1",
+        resource_id="orders",
+        anomaly_type="cpu_saturation",
+        severity="HIGH",
+        observed_value=95.0,
+        expected_value=30.0,
+        threshold=80.0,
+        deviation=15.0,
+        confidence=0.9,
+        evidence_ids=["evt-only-m"],
+        source_dataset="unit",
+        source_type="metric",
+        explanation="orders CPU spike",
+    )
+    cand_m = CorrelatedIncidentCandidate(
+        candidate_id="cand-only-m",
+        first_seen=t0,
+        last_seen=t0,
+        affected_services=["orders"],
+        affected_resources=["orders"],
+        detection_signals=[m_sig],
+        related_event_ids=["evt-only-m"],
+        correlation_reasons=["rule"],
+        probable_symptoms=["cpu_saturation"],
+        severity="HIGH",
+        confidence=0.9,
+        status="OPEN",
+    )
+    inc_m = inc_svc.process_candidate(cand_m).incident_id
+    skip_llm = _ContradictionAndSingleModalityLLM()
+    inv_svc.set_llm(skip_llm)
+    s_m = inv_svc.start_investigation_record(InvestigationCreateRequest(incident_id=inc_m))
+    d_m = inv_svc.execute_investigation_sync(s_m.id)
+    assert d_m.status == "INCONCLUSIVE"
+    assert d_m.final_report is not None
+    assert d_m.final_report["critic_verdict"]["contradictions_found"] == [
+        "Upstream latency contradicts healthy DB metrics"
+    ]
+    execs_m = {e.agent_name: e for e in inv_svc.get_agent_executions(s_m.id)}
+    assert execs_m["metrics_agent"].status == "SUCCESS"
+    assert execs_m["log_agent"].status == "SKIPPED_NO_EVIDENCE"
+    assert execs_m["log_agent"].model_used == "deterministic_no_evidence"
+    assert execs_m["trace_agent"].status == "SKIPPED_NO_EVIDENCE"
+    # Verify neither skipped agent invoked the LLM
+    called_agents = {c["agent_name"] for c in skip_llm.call_history}
+    assert "log_agent" not in called_agents and "trace_agent" not in called_agents

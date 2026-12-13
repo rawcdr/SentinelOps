@@ -1,7 +1,7 @@
 # SentinelOps — Autonomous SRE Incident Commander
 
-> **Current Status:** Phase 03 — Deterministic Anomaly Detection & Event Correlation Engine Complete.  
-> Phase 00 (foundation), Phase 01 (data engineering & adapters), Phase 02 (FastAPI/OTLP ingestion gateway, NATS JetStream durable transport, simulated services, historical replay), and Phase 03 (rule-based, statistical, optional Isolation Forest ML, log/trace analyzers, service-graph correlation, and synthetic SRE evaluation) are implemented. Incident DB persistence, LangGraph multi-agent RCA, remediation, and recovery verification remain planned for Phases 04–11.
+> **Current Status:** Phase 04 — Incident Management & Evidence Intelligence Complete.  
+> Phase 00 (foundation), Phase 01 (data engineering), Phase 02 (FastAPI/OTLP ingestion & NATS JetStream), Phase 03 (deterministic detection & correlation), and Phase 04 (PostgreSQL 16 + Alembic persistence, candidate-to-incident deduplication, append-only timelines, provenance-backed evidence, and persistent service registry) are implemented and verified. LangGraph multi-agent RCA, remediation, and recovery verification remain planned for Phases 05–11.
 
 ## Overview
 
@@ -107,8 +107,9 @@ docker compose --profile core up -d
 - **Phase 01 (Done):** Canonical Pydantic v2 schemas, streaming adapters across 8 dataset sources (`LogHub`, `AIOps 2020`, `RCAEval RE2`, `AIOpsArena`, `Google Cluster`, `OTel Demo`), data quality validation, leakage-free benchmark manifests, and `/api/v1/datasets` REST API.
 - **Phase 02 (Done):** FastAPI + OTLP ingestion gateway, deterministic enrichment, NATS JetStream durable streams/consumers/DLQ, controlled historical replay CLI/API, and `checkout-service` / `payment-service` OTel simulation.
 - **Phase 03 (Done):** Deterministic detection & correlation engine (`rule_cpu_saturation`..`rule_log_critical_pattern`, Rolling Z-Score, EWMA, Page-Hinkley, optional `IsolationForest`, trace/log analyzers, service-graph `CorrelationEngine`, `/api/v1/detection/*` REST API, and synthetic `SRE-001`..`SRE-010` scenarios).
-- **Phase 04 (Next):** PostgreSQL incident lifecycle, evidence linking, and service dependency registry.
-- **Phase 05–06:** Stateful LangGraph orchestration (shared `llama3.2:3b`) & evidence-backed RCA.
+- **Phase 04 (Done):** PostgreSQL 16 + Alembic incident persistence (`INC-XXXXXX`), candidate idempotency ledger & fingerprint merging, strict 7-state lifecycle (`OPEN`–`REOPENED`), append-only audit timelines, deduplicated provenance-backed evidence, persistent service registry (`/api/v1/incidents/*`, `/api/v1/services/*`), and durable `detection.candidates` NATS JetStream consumer.
+- **Phase 05 (Next):** Stateful LangGraph orchestration (shared `Ollama` `llama3.2:3b`), checkpointing, and typed tool boundaries.
+- **Phase 06:** Evidence-backed Root Cause Analysis (RCA) across `RCAEval RE2`.
 - **Phase 07–08:** Allowlisted policy remediation gateway & independent recovery verification.
 - **Phase 09–11:** Command Center UI, end-to-end benchmark evaluation, security hardening.
 
@@ -119,4 +120,5 @@ docker compose --profile core up -d
 ## Evaluation
 
 - **Phase 03 Deterministic Detection & Correlation:** Evaluated across normal baseline (`180` events, `0.0` FPR), synthetic incidents (`SRE-001`..`SRE-010`, `10/10` candidates grouped with `F1 = 0.9195`, `incident_recall = 1.0`, `candidate_precision = 1.0`), `checkout-service` -> `payment-service` live simulation (`110` events, `0` false alerts in normal phase, `1` correlated multi-service candidate in fault phase), bounded historical samples (`LogHub`, `RCAEval RE2`, `AIOps Challenge 2020`, `AIOpsArena`), and sustained 2,000-event load (`15,739.47 events/s`, `p50 = 0.0311 ms`). Reproduce locally via `cd backend && uv run python -m app.detection.evaluation.phase03_evaluator`.
+- **Phase 04 Incident Management & PostgreSQL Persistence:** Benchmarked against live PostgreSQL 16 and NATS JetStream (`100` candidates: `40` created, `30` merged, `30` duplicate redeliveries suppressed at `61.63 candidates/s`, `p50 = 9.07 ms`; `100` REST requests at `111.24 req/s`, `0.0` errors, `p50 = 7.04 ms`; `50/50` valid lifecycle transitions & `10/10` invalid rejections; `100%` evidence provenance completeness). Reproduce locally via `cd backend && uv run python -m app.incidents.phase04_benchmark`.
 - Full RCA (Top-1/Top-3, MRR), policy remediation, and recovery verification benchmarks will be added across Phases 06–10.

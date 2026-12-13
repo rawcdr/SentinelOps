@@ -10,6 +10,7 @@ from app.api import api_router
 from app.config.settings import Settings, get_settings
 from app.core.logging import configure_logging
 from app.detection.services.detection_service import DetectionService
+from app.incidents.incident_service import IncidentService
 from app.telemetry.services.telemetry_service import TelemetryService
 
 
@@ -20,6 +21,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging(settings.log_level)
     telemetry_service: TelemetryService = app.state.telemetry_service
     await telemetry_service.startup()
+    incident_service: IncidentService = app.state.incident_service
+    incident_service.initialize_schema_and_seed()
     try:
         yield
     finally:
@@ -33,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description="Autonomous SRE Incident Commander — Phase 02 Telemetry & Ingestion API",
+        description="Autonomous SRE Incident Commander — Phase 04 Incident Management & Detection API",
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
@@ -43,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved_settings,
         nats_manager=telemetry_service.nats_manager,
     )
+    application.state.incident_service = IncidentService(resolved_settings)
     application.dependency_overrides[get_settings] = lambda: resolved_settings
 
     application.add_middleware(

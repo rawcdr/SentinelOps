@@ -79,6 +79,23 @@ class Settings(BaseSettings):
     in_memory_buffer_limit: int = Field(default=5_000, ge=100, le=100_000)
     replay_max_rate_rps: float = Field(default=500.0, gt=0.0, le=10_000.0)
 
+    # Phase 04: Incident Management, Evidence & Service Registry
+    incident_merge_window_seconds: float = Field(
+        default=1800.0,
+        ge=10.0,
+        le=86400.0,
+        description="Maximum time horizon to merge matching non-closed incident fingerprints.",
+    )
+    incident_reopen_on_recurrence: bool = Field(
+        default=True,
+        description="Reopen RESOLVED incidents automatically when an identical fingerprint recurs cleanly.",
+    )
+    incident_auto_seed_services: bool = Field(
+        default=True,
+        description="Seed initial service registry topology from Phase 03 graph config if empty.",
+    )
+    nats_incidents_dlq_stream_name: str = Field(default="SENTINELOPS_INCIDENTS_DLQ")
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

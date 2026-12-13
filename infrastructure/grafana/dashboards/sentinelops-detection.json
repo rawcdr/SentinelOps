@@ -1,0 +1,57 @@
+{
+  "title": "SentinelOps Detection & Correlation Engineering",
+  "uid": "sentinelops-detection-eng",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Detection Signal Rate by Type & Severity",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (detector_type, severity) (rate(sentinelops_detection_signals_total[1m]))",
+          "legendFormat": "{{detector_type}} / {{severity}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Incident Candidate Creation Rate",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (severity) (rate(sentinelops_detection_candidates_total[1m]))",
+          "legendFormat": "{{severity}} candidates"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Correlation Processing Latency p95 (s)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(sentinelops_detection_correlation_duration_seconds_bucket[5m])))",
+          "legendFormat": "correlation p95"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Isolated Detector Errors",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sentinelops_detection_errors_total",
+          "legendFormat": "detector errors"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,196 @@
+# Default deterministic detection rules and service dependency graph for SentinelOps Phase 03
+rules:
+  - rule_id: rule_cpu_sustained
+    name: Sustained High CPU Utilization
+    version: "1.0.0"
+    enabled: true
+    rule_kind: threshold
+    anomaly_type: cpu_saturation
+    metric_patterns: ["cpu", "cpu_utilization", "cpu_usage", "container_cpu_used"]
+    warning_threshold: 80.0
+    critical_threshold: 95.0
+    operator: gt
+    window_seconds: 120
+    sustained_samples: 3
+    min_samples: 3
+    cooldown_seconds: 60
+    severity_warning: MEDIUM
+    severity_critical: CRITICAL
+    description: Trigger when CPU utilization remains elevated across consecutive samples.
+
+  - rule_id: rule_memory_pressure
+    name: Sustained Memory Pressure & Rising Trend
+    version: "1.0.0"
+    enabled: true
+    rule_kind: trend
+    anomaly_type: memory_pressure
+    metric_patterns: ["mem", "memory", "memory_utilization", "mem_used"]
+    warning_threshold: 85.0
+    critical_threshold: 95.0
+    operator: gt
+    window_seconds: 180
+    sustained_samples: 3
+    min_samples: 3
+    cooldown_seconds: 60
+    severity_warning: HIGH
+    severity_critical: CRITICAL
+    description: Trigger on sustained high memory utilization or monotonic upward pressure.
+
+  - rule_id: rule_api_latency
+    name: Sustained API Latency Degradation
+    version: "1.0.0"
+    enabled: true
+    rule_kind: duration
+    anomaly_type: api_latency_high
+    metric_patterns: ["latency", "latency_ms", "duration_ms", "avg_time", "response_time", "p95_latency", "p99_latency"]
+    warning_threshold: 300.0
+    critical_threshold: 1000.0
+    operator: gt
+    window_seconds: 120
+    sustained_samples: 2
+    min_samples: 2
+    cooldown_seconds: 60
+    severity_warning: HIGH
+    severity_critical: CRITICAL
+    description: Trigger on sustained average/p95/p99 API latency threshold violations.
+
+  - rule_id: rule_http_error_rate
+    name: HTTP 5xx Error Rate Spike
+    version: "1.0.0"
+    enabled: true
+    rule_kind: rate
+    anomaly_type: http_error_rate_high
+    metric_patterns: ["http_5xx_rate", "error_rate", "5xx_rate", "checkout_http_status"]
+    warning_threshold: 0.05
+    critical_threshold: 0.20
+    operator: gt
+    window_seconds: 120
+    sustained_samples: 2
+    min_samples: 2
+    min_request_volume: 10
+    cooldown_seconds: 60
+    severity_warning: HIGH
+    severity_critical: CRITICAL
+    description: Trigger when HTTP error rate exceeds baseline with sufficient request volume.
+
+  - rule_id: rule_db_saturation
+    name: Database Connection Pool Saturation
+    version: "1.0.0"
+    enabled: true
+    rule_kind: threshold
+    anomaly_type: db_connection_saturation
+    metric_patterns: ["db_pool_utilization", "db_connections", "connection_pool", "active_connections", "query_latency_ms"]
+    warning_threshold: 0.85
+    critical_threshold: 0.98
+    operator: gt
+    window_seconds: 120
+    sustained_samples: 2
+    min_samples: 2
+    cooldown_seconds: 60
+    severity_warning: HIGH
+    severity_critical: CRITICAL
+    description: Detect database pool exhaustion, saturation, or severe query slowdown.
+
+  - rule_id: rule_disk_pressure
+    name: Disk Space & I/O Pressure
+    version: "1.0.0"
+    enabled: true
+    rule_kind: trend
+    anomaly_type: disk_pressure
+    metric_patterns: ["disk", "disk_usage", "disk_utilization", "fs_used_pct"]
+    warning_threshold: 85.0
+    critical_threshold: 95.0
+    operator: gt
+    window_seconds: 300
+    sustained_samples: 3
+    min_samples: 3
+    cooldown_seconds: 120
+    severity_warning: MEDIUM
+    severity_critical: CRITICAL
+    description: Detect high disk utilization or sustained disk consumption growth.
+
+  - rule_id: rule_service_health
+    name: Service Health & Availability Failure
+    version: "1.0.0"
+    enabled: true
+    rule_kind: health
+    anomaly_type: service_unavailable
+    metric_patterns: ["health_check_status", "service_up", "succee_rate", "container_restart_count"]
+    warning_threshold: 0.90
+    critical_threshold: 0.50
+    operator: lt
+    window_seconds: 120
+    sustained_samples: 2
+    min_samples: 2
+    cooldown_seconds: 60
+    severity_warning: HIGH
+    severity_critical: CRITICAL
+    description: Detect failed health checks, availability drops, or restart bursts.
+
+  - rule_id: rule_log_critical_patterns
+    name: Critical Error & Exception Log Patterns
+    version: "1.0.0"
+    enabled: true
+    rule_kind: log_pattern
+    anomaly_type: log_error_pattern
+    warning_threshold: 3.0
+    critical_threshold: 10.0
+    operator: gte
+    window_seconds: 60
+    sustained_samples: 1
+    min_samples: 1
+    cooldown_seconds: 45
+    severity_warning: MEDIUM
+    severity_critical: CRITICAL
+    description: Detect repeated exception, timeout, or connection exhaustion log templates.
+
+zscore_window_size: 30
+zscore_min_observations: 10
+zscore_threshold: 3.0
+ewma_alpha: 0.3
+ewma_min_observations: 10
+ewma_deviation_sigma: 3.0
+page_hinkley_delta: 0.05
+page_hinkley_lambda: 8.0
+page_hinkley_min_observations: 15
+log_window_seconds: 60
+log_error_burst_threshold: 5
+log_template_repeat_threshold: 3
+trace_slow_span_ms: 500.0
+trace_baseline_multiplier: 3.0
+correlation_window_seconds: 180
+candidate_cooldown_seconds: 300
+
+service_graph:
+  critical_services:
+    checkout-service: 1.5
+    payment-service: 1.5
+    postgres-db: 1.6
+    frontend: 1.4
+    checkoutservice: 1.5
+    paymentservice: 1.5
+  edges:
+    - upstream: frontend
+      downstream: checkout-service
+      relationship: calls
+      criticality: 1.4
+    - upstream: checkout-service
+      downstream: payment-service
+      relationship: calls
+      criticality: 1.5
+    - upstream: payment-service
+      downstream: postgres-db
+      relationship: queries
+      criticality: 1.6
+    - upstream: checkout-service
+      downstream: postgres-db
+      relationship: queries
+      criticality: 1.5
+    - upstream: frontend
+      downstream: checkoutservice
+      relationship: calls
+      criticality: 1.4
+    - upstream: checkoutservice
+      downstream: paymentservice
+      relationship: calls
+      criticality: 1.5

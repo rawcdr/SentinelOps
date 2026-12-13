@@ -1,0 +1,1 @@
+"""Detection NATS services package."""

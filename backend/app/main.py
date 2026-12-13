@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import api_router
 from app.config.settings import Settings, get_settings
 from app.core.logging import configure_logging
+from app.detection.services.detection_service import DetectionService
 from app.telemetry.services.telemetry_service import TelemetryService
 
 
@@ -36,7 +37,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
-    application.state.telemetry_service = TelemetryService(resolved_settings)
+    telemetry_service = TelemetryService(resolved_settings)
+    application.state.telemetry_service = telemetry_service
+    application.state.detection_service = DetectionService(
+        resolved_settings,
+        nats_manager=telemetry_service.nats_manager,
+    )
     application.dependency_overrides[get_settings] = lambda: resolved_settings
 
     application.add_middleware(

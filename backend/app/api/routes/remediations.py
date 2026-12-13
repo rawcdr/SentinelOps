@@ -1,10 +1,28 @@
-"""FastAPI REST endpoints for Phase 06 Autonomous Remediation & Governance."""
+"""FastAPI REST endpoints for Phase 06 Autonomous Remediation & Governance.
+
+All routes enforce trusted server-side authentication and RBAC via
+`app.remediation.auth`. Client-supplied `X-Actor-Role` headers and request-body
+actor/role claims are never trusted for privilege decisions or audit attribution.
+"""
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.incidents.repository import IncidentNotFoundError
+from app.remediation.auth import (
+    PERM_APPROVE,
+    PERM_CANCEL,
+    PERM_EVALUATE,
+    PERM_EXECUTE,
+    PERM_PLAN,
+    PERM_READ,
+    PERM_REJECT,
+    PERM_REQUEST_APPROVAL,
+    PERM_ROLLBACK,
+    AuthenticatedPrincipal,
+    require_remediation_permission,
+)
 from app.remediation.registry import InvalidActionError
 from app.remediation.schemas import (
     ActionDefinitionSchema,
@@ -38,12 +56,9 @@ from app.remediation.service import (
     RemediationNotFoundError,
     RemediationService,
 )
-from app.telemetry.ingestion.auth import enforce_payload_limits, verify_ingestion_auth
+from app.telemetry.ingestion.auth import enforce_payload_limits
 
 router = APIRouter(prefix="/api/v1/remediations", tags=["remediations"])
-
-_AUTHORIZED_APPROVER_ROLES = frozenset({"sre-approver", "incident-commander", "admin"})
-_AUTHORIZED_EXECUTOR_ROLES = frozenset({"sre-approver", "sre-operator", "incident-commander", "admin"})
 
 
 def get_remediation_service(request: Request) -> RemediationService:
@@ -51,16 +66,17 @@ def get_remediation_service(request: Request) -> RemediationService:
     return request.app.state.remediation_service  # type: ignore[no-any-return]
 
 
-def _require_role(role: str | None, allowed: frozenset[str], action: str) -> None:
-    if role is not None and role.strip().lower() not in allowed:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Actor role '{role}' is not authorized to {action}",
-        )
+def _auth_audit_meta(principal: AuthenticatedPrincipal) -> dict[str, Any]:
+    return {
+        "authenticated_actor": principal.actor_id,
+        "authenticated_role": principal.role,
+        "auth_source": principal.auth_source,
+    }
 
 
 @router.get("/actions", response_model=list[ActionDefinitionSchema], summary="List allowlisted actions")
 async def list_remediation_actions(
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> list[ActionDefinitionSchema]:
     return service.list_actions()
@@ -68,6 +84,7 @@ async def list_remediation_actions(
 
 @router.get("/policies", response_model=list[PolicyRuleSchema], summary="List deterministic policies")
 async def list_remediation_policies(
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> list[PolicyRuleSchema]:
     return service.list_policies()
@@ -75,6 +92,7 @@ async def list_remediation_policies(
 
 @router.get("/statistics", response_model=RemediationStatistics, summary="Remediation governance metrics")
 async def remediation_statistics(
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationStatistics:
     return service.get_statistics()
@@ -84,15 +102,17 @@ async def remediation_statistics(
     "/",
     response_model=RemediationPlanSchema,
     status_code=201,
-    dependencies=[Depends(verify_ingestion_auth), Depends(enforce_payload_limits)],
+    dependencies=[Depends(enforce_payload_limits)],
     summary="Create remediation plan",
 )
 async def create_remediation_plan(
     req: RemediationPlanCreate,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_PLAN))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanSchema:
+    bound_req = req.model_copy(update={"created_by": principal.actor_id})
     try:
-        return service.create_plan(req)
+        return service.create_plan(bound_req)
     except (IncidentNotFoundError, LookupError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidActionError as exc:
@@ -103,15 +123,17 @@ async def create_remediation_plan(
     "/from-investigation",
     response_model=RemediationPlanSchema,
     status_code=201,
-    dependencies=[Depends(verify_ingestion_auth), Depends(enforce_payload_limits)],
+    dependencies=[Depends(enforce_payload_limits)],
     summary="Propose controlled remediation plan from Phase 05 investigation",
 )
 async def propose_from_investigation(
     req: FromInvestigationRequest,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_PLAN))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanSchema:
+    bound_req = req.model_copy(update={"created_by": principal.actor_id})
     try:
-        return service.create_plan_from_investigation(req)
+        return service.create_plan_from_investigation(bound_req)
     except (IncidentNotFoundError, LookupError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidActionError as exc:
@@ -120,6 +142,7 @@ async def propose_from_investigation(
 
 @router.get("/", response_model=PaginatedPlansResponse, summary="Filter and list remediation plans")
 async def list_remediation_plans(
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
     incident_id: Annotated[str | None, Query()] = None,
     status: Annotated[PlanStatus | None, Query()] = None,
@@ -141,6 +164,7 @@ async def list_remediation_plans(
 @router.get("/{remediation_id}", response_model=RemediationPlanDetail, summary="Get remediation detail")
 async def get_remediation(
     remediation_id: str,
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanDetail:
     try:
@@ -152,6 +176,7 @@ async def get_remediation(
 @router.get("/{remediation_id}/plan", response_model=RemediationPlanSchema, summary="Get remediation plan")
 async def get_remediation_plan_only(
     remediation_id: str,
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanSchema:
     try:
@@ -163,16 +188,23 @@ async def get_remediation_plan_only(
 @router.patch(
     "/{remediation_id}/plan",
     response_model=RemediationPlanSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
+    dependencies=[Depends(enforce_payload_limits)],
     summary="Modify plan (invalidates prior approvals)",
 )
 async def modify_remediation_plan(
     remediation_id: str,
     req: RemediationPlanModify,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_PLAN))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanSchema:
+    bound_req = req.model_copy(
+        update={
+            "actor": principal.actor_id,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.modify_plan(remediation_id, req)
+        return service.modify_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidActionError as exc:
@@ -184,6 +216,7 @@ async def modify_remediation_plan(
 @router.get("/{remediation_id}/policy", summary="Get latest deterministic policy decision")
 async def get_remediation_policy(
     remediation_id: str,
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> dict[str, Any]:
     try:
@@ -200,6 +233,7 @@ async def get_remediation_policy(
 @router.get("/{remediation_id}/audit", response_model=list[AuditEventSchema], summary="Get append-only audit trail")
 async def get_remediation_audit(
     remediation_id: str,
+    _principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_READ))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> list[AuditEventSchema]:
     try:
@@ -211,15 +245,19 @@ async def get_remediation_audit(
 @router.post(
     "/{remediation_id}/evaluate",
     response_model=PolicyEvaluationResult,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Run deterministic policy evaluation",
 )
 async def evaluate_remediation_policy(
     remediation_id: str,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_EVALUATE))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> PolicyEvaluationResult:
     try:
-        return service.evaluate_policy(remediation_id)
+        return service.evaluate_policy(
+            remediation_id,
+            actor=principal.actor_id,
+            audit_metadata=_auth_audit_meta(principal),
+        )
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -227,16 +265,22 @@ async def evaluate_remediation_policy(
 @router.post(
     "/{remediation_id}/request-approval",
     response_model=RemediationApprovalSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Request explicit human approval",
 )
 async def request_remediation_approval(
     remediation_id: str,
     req: ApprovalRequestInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_REQUEST_APPROVAL))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationApprovalSchema:
+    bound_req = req.model_copy(
+        update={
+            "requested_by": principal.actor_id,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.request_approval(remediation_id, req)
+        return service.request_approval(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PolicyRejectedError as exc:
@@ -248,18 +292,24 @@ async def request_remediation_approval(
 @router.post(
     "/{remediation_id}/approve",
     response_model=RemediationApprovalSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Explicitly approve exact remediation plan version",
 )
 async def approve_remediation(
     remediation_id: str,
     req: ApprovalDecisionInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_APPROVE))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
-    x_actor_role: Annotated[str | None, Header(alias="X-Actor-Role")] = None,
 ) -> RemediationApprovalSchema:
-    _require_role(x_actor_role or req.reviewer_role, _AUTHORIZED_APPROVER_ROLES, "approve remediation")
+    # Identity and role ALWAYS come from verified server-side principal, never request payload/headers
+    bound_req = req.model_copy(
+        update={
+            "reviewed_by": principal.actor_id,
+            "reviewer_role": principal.role,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.approve_plan(remediation_id, req)
+        return service.approve_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (ApprovalRequiredError, InvalidRemediationStateError) as exc:
@@ -269,18 +319,23 @@ async def approve_remediation(
 @router.post(
     "/{remediation_id}/reject",
     response_model=RemediationApprovalSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Explicitly reject remediation approval",
 )
 async def reject_remediation(
     remediation_id: str,
     req: ApprovalDecisionInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_REJECT))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
-    x_actor_role: Annotated[str | None, Header(alias="X-Actor-Role")] = None,
 ) -> RemediationApprovalSchema:
-    _require_role(x_actor_role or req.reviewer_role, _AUTHORIZED_APPROVER_ROLES, "reject remediation")
+    bound_req = req.model_copy(
+        update={
+            "reviewed_by": principal.actor_id,
+            "reviewer_role": principal.role,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.reject_plan(remediation_id, req)
+        return service.reject_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (ApprovalRequiredError, InvalidRemediationStateError) as exc:
@@ -290,18 +345,22 @@ async def reject_remediation(
 @router.post(
     "/{remediation_id}/execute",
     response_model=ExecutionResultSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Execute policy-passed & human-approved plan through Execution Gateway",
 )
 async def execute_remediation(
     remediation_id: str,
     req: ExecutionRequestInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_EXECUTE))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
-    x_actor_role: Annotated[str | None, Header(alias="X-Actor-Role")] = None,
 ) -> ExecutionResultSchema:
-    _require_role(x_actor_role, _AUTHORIZED_EXECUTOR_ROLES, "execute remediation")
+    bound_req = req.model_copy(
+        update={
+            "executed_by": principal.actor_id,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.execute_plan(remediation_id, req)
+        return service.execute_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (PolicyRejectedError, ApprovalRequiredError) as exc:
@@ -313,16 +372,22 @@ async def execute_remediation(
 @router.post(
     "/{remediation_id}/cancel",
     response_model=RemediationPlanSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Cancel plan before execution",
 )
 async def cancel_remediation(
     remediation_id: str,
     req: CancelPlanInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_CANCEL))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
 ) -> RemediationPlanSchema:
+    bound_req = req.model_copy(
+        update={
+            "actor": principal.actor_id,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.cancel_plan(remediation_id, req)
+        return service.cancel_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRemediationStateError as exc:
@@ -332,18 +397,22 @@ async def cancel_remediation(
 @router.post(
     "/{remediation_id}/rollback",
     response_model=RollbackResultSchema,
-    dependencies=[Depends(verify_ingestion_auth)],
     summary="Execute and verify rollback to pre-execution state",
 )
 async def rollback_remediation(
     remediation_id: str,
     req: RollbackRequestInput,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_remediation_permission(PERM_ROLLBACK))],
     service: Annotated[RemediationService, Depends(get_remediation_service)],
-    x_actor_role: Annotated[str | None, Header(alias="X-Actor-Role")] = None,
 ) -> RollbackResultSchema:
-    _require_role(x_actor_role, _AUTHORIZED_EXECUTOR_ROLES, "trigger rollback")
+    bound_req = req.model_copy(
+        update={
+            "triggered_by": principal.actor_id,
+            "metadata": {**dict(req.metadata), **_auth_audit_meta(principal)},
+        }
+    )
     try:
-        return service.rollback_plan(remediation_id, req)
+        return service.rollback_plan(remediation_id, bound_req)
     except RemediationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (DuplicateRollbackError, InvalidRemediationStateError) as exc:

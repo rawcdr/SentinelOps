@@ -172,12 +172,15 @@ class RemediationPlanModify(BaseModel):
     target_service: str | None = Field(default=None, max_length=128)
     action_parameters: dict[str, Any] | None = None
     rationale: str | None = Field(default=None, max_length=2000)
-    actor: str = Field(min_length=2, max_length=128)
+    actor: str | None = Field(default=None, min_length=2, max_length=128)
     reason: str = Field(min_length=3, max_length=1000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("actor")
     @classmethod
-    def _check_actor(cls, value: str) -> str:
+    def _check_actor(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return validate_human_actor(value, "actor")
 
     @field_validator("action_parameters")
@@ -191,55 +194,78 @@ class RemediationPlanModify(BaseModel):
 class ApprovalRequestInput(BaseModel):
     """Submit a policy-passing plan for explicit human approval."""
 
-    requested_by: str = Field(min_length=2, max_length=128)
+    requested_by: str | None = Field(default=None, min_length=2, max_length=128)
     ttl_seconds: int = Field(default=900, ge=1, le=86400)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("requested_by")
+    @classmethod
+    def _check_requester(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_human_actor(value, "requested_by")
+
 
 class ApprovalDecisionInput(BaseModel):
-    """Explicit human approval or rejection tied to reviewer identity."""
+    """Explicit human approval or rejection tied to server-authenticated reviewer identity."""
 
-    reviewed_by: str = Field(min_length=2, max_length=128)
-    reviewer_role: str = Field(default="sre-approver", min_length=2, max_length=64)
+    reviewed_by: str | None = Field(default=None, min_length=2, max_length=128)
+    reviewer_role: str | None = Field(default=None, min_length=2, max_length=64)
     reason: str = Field(min_length=3, max_length=1000)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("reviewed_by")
     @classmethod
-    def _check_reviewer(cls, value: str) -> str:
+    def _check_reviewer(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return validate_human_actor(value, "reviewed_by")
 
 
 class ExecutionRequestInput(BaseModel):
-    """Controlled execution request requiring explicit executor and idempotency key."""
+    """Controlled execution request requiring server-verified executor identity and optional idempotency key."""
 
-    executed_by: str = Field(min_length=2, max_length=128)
+    executed_by: str | None = Field(default=None, min_length=2, max_length=128)
     idempotency_key: str | None = Field(default=None, max_length=128)
     auto_rollback_on_failure: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("executed_by")
     @classmethod
-    def _check_executor(cls, value: str) -> str:
+    def _check_executor(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return validate_human_actor(value, "executed_by")
 
 
 class RollbackRequestInput(BaseModel):
     """Rollback execution request with mandatory reason."""
 
-    triggered_by: str = Field(min_length=2, max_length=128)
+    triggered_by: str | None = Field(default=None, min_length=2, max_length=128)
     reason: str = Field(min_length=3, max_length=1000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("triggered_by")
     @classmethod
-    def _check_actor(cls, value: str) -> str:
+    def _check_actor(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return validate_human_actor(value, "triggered_by")
 
 
 class CancelPlanInput(BaseModel):
     """Cancel plan before execution."""
 
-    actor: str = Field(min_length=2, max_length=128)
+    actor: str | None = Field(default=None, min_length=2, max_length=128)
     reason: str = Field(min_length=3, max_length=1000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("actor")
+    @classmethod
+    def _check_cancel_actor(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_human_actor(value, "actor")
 
 
 class RemediationApprovalSchema(BaseModel):

@@ -58,6 +58,11 @@ def run_phase06_benchmark() -> dict[str, Any]:
         nats_enabled=False,
         ingestion_api_key="bench-p06-key",
         require_ingestion_auth=True,
+        remediation_auth_tokens={
+            "bench-viewer-token": {"actor_id": "bench:viewer", "role": "viewer"},
+            "bench-approver-token": {"actor_id": "bench:approver", "role": "approver"},
+            "bench-executor-token": {"actor_id": "bench:executor", "role": "executor"},
+        },
     )
     inc_svc = IncidentService(settings)
     assert inc_svc.initialize_schema_and_seed()
@@ -226,7 +231,7 @@ def run_phase06_benchmark() -> dict[str, Any]:
 
     # 4. REST API throughput/latency benchmark
     app = create_app(settings)
-    headers = {"X-API-Key": "bench-p06-key"}
+    headers = {"Authorization": "Bearer bench-viewer-token"}
     api_lats: list[float] = []
     api_errors = 0
     t_api = time.perf_counter()

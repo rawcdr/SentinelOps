@@ -35,14 +35,21 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 
-def _sqlite_settings(tmp_path: Path) -> Settings:
+def _sqlite_settings(tmp_path: Path, *, require_ingestion_auth: bool = True) -> Settings:
     db_file = tmp_path / "phase06_unit.db"
     return Settings(
         app_env="test",
         database_url=f"sqlite+pysqlite:///{db_file.as_posix()}",
         nats_enabled=False,
         ingestion_api_key="phase06-key",
-        require_ingestion_auth=True,
+        require_ingestion_auth=require_ingestion_auth,
+        remediation_auth_tokens={
+            "tok-viewer": {"actor_id": "user:viewer-1", "role": "viewer"},
+            "tok-planner": {"actor_id": "user:planner-sam", "role": "planner"},
+            "tok-approver": {"actor_id": "user:approver-alice", "role": "approver"},
+            "tok-executor": {"actor_id": "user:executor-carol", "role": "executor"},
+        },
+        remediation_token_secret="unit-test-local-remediation-hmac-secret-32",
     )
 
 
@@ -409,88 +416,91 @@ def test_approval_invalidation_execution_rollback_and_audit(tmp_path: Path) -> N
 
 
 def test_remediation_rest_api_auth_roles_and_cancellation(tmp_path: Path) -> None:
-    """Scenarios 19 & REST API endpoints + unauthorized roles + transaction safety."""
+    """Scenarios 19 & REST API endpoints + server-side RBAC + cancellation."""
     settings = _sqlite_settings(tmp_path)
     app = create_app(settings)
     inc_svc: IncidentService = app.state.incident_service
     inv_svc: InvestigationService = app.state.investigation_service
     inc_svc.initialize_schema_and_seed()
     inc_id, inv_id, ev_ids = _setup_incident_and_investigation(inc_svc, inv_svc, tag="api")
-    headers = {"X-API-Key": "phase06-key"}
+
+    viewer_h = {"Authorization": "Bearer tok-viewer"}
+    planner_h = {"Authorization": "Bearer tok-planner"}
+    approver_h = {"Authorization": "Bearer tok-approver"}
+    executor_h = {"Authorization": "Bearer tok-executor"}
 
     with TestClient(app) as client:
-        assert len(client.get("/api/v1/remediations/actions").json()) == 6
-        assert len(client.get("/api/v1/remediations/policies").json()) == 4
+        # Unauthenticated read rejected; authenticated viewer can read
+        assert client.get("/api/v1/remediations/actions").status_code == 401
+        assert len(client.get("/api/v1/remediations/actions", headers=viewer_h).json()) == 6
+        assert len(client.get("/api/v1/remediations/policies", headers=viewer_h).json()) == 4
 
         created = client.post(
             "/api/v1/remediations/from-investigation",
-            headers=headers,
+            headers=planner_h,
             json={"investigation_id": inv_id},
         )
-        assert created.status_code == 201
+        assert created.status_code == 201 and created.json()["created_by"] == "user:planner-sam"
         rem_id = created.json()["id"]
 
-        assert client.post(f"/api/v1/remediations/{rem_id}/evaluate", headers=headers).status_code == 200
+        assert client.post(f"/api/v1/remediations/{rem_id}/evaluate", headers=planner_h).status_code == 200
         assert (
             client.post(
                 f"/api/v1/remediations/{rem_id}/request-approval",
-                headers=headers,
-                json={"requested_by": "op:alice"},
+                headers=planner_h,
+                json={},
             ).status_code
             == 200
         )
 
-        # Scenario 19: Unauthorized HTTP requests (missing API key -> 401; non-approver role -> 403; LLM actor -> 422)
+        # Unauthenticated -> 401; viewer + spoofed X-Actor-Role -> 403; LLM actor payload -> 422
         assert (
             client.post(
                 f"/api/v1/remediations/{rem_id}/approve",
-                json={"reviewed_by": "bob", "reason": "No key"},
+                json={"reviewed_by": "bob", "reason": "No token"},
             ).status_code
             == 401
         )
         assert (
             client.post(
                 f"/api/v1/remediations/{rem_id}/approve",
-                headers={**headers, "X-Actor-Role": "viewer"},
-                json={"reviewed_by": "bob", "reason": "Viewer cannot approve"},
+                headers={**viewer_h, "X-Actor-Role": "approver"},
+                json={"reason": "Viewer cannot escalate via X-Actor-Role"},
             ).status_code
             == 403
         )
         assert (
             client.post(
                 f"/api/v1/remediations/{rem_id}/approve",
-                headers=headers,
+                headers=approver_h,
                 json={"reviewed_by": "llm_rca_agent", "reason": "Self-approve"},
             ).status_code
             == 422
         )
 
-        # Authorized approval + execution + audit + statistics + metrics
-        assert (
-            client.post(
-                f"/api/v1/remediations/{rem_id}/approve",
-                headers={**headers, "X-Actor-Role": "sre-approver"},
-                json={"reviewed_by": "lead:bob", "reason": "Approved via REST"},
-            ).status_code
-            == 200
+        # Authorized approver approves -> separate authorized executor executes
+        app_resp = client.post(
+            f"/api/v1/remediations/{rem_id}/approve",
+            headers=approver_h,
+            json={"reason": "Approved via trusted server role"},
         )
-        assert (
-            client.post(
-                f"/api/v1/remediations/{rem_id}/execute",
-                headers={**headers, "X-Actor-Role": "sre-operator"},
-                json={"executed_by": "op:alice"},
-            ).status_code
-            == 200
+        assert app_resp.status_code == 200 and app_resp.json()["reviewed_by"] == "user:approver-alice"
+
+        exec_resp = client.post(
+            f"/api/v1/remediations/{rem_id}/execute",
+            headers=executor_h,
+            json={},
         )
-        assert len(client.get(f"/api/v1/remediations/{rem_id}/audit").json()) >= 5
-        assert client.get(f"/api/v1/remediations/{rem_id}/policy").status_code == 200
-        assert client.get("/api/v1/remediations/statistics").json()["executions_succeeded"] == 1
+        assert exec_resp.status_code == 200 and exec_resp.json()["executed_by"] == "user:executor-carol"
+        assert len(client.get(f"/api/v1/remediations/{rem_id}/audit", headers=viewer_h).json()) >= 5
+        assert client.get(f"/api/v1/remediations/{rem_id}/policy", headers=viewer_h).status_code == 200
+        assert client.get("/api/v1/remediations/statistics", headers=viewer_h).json()["executions_succeeded"] == 1
         assert "sentinelops_remediation_executions_total" in client.get("/metrics").text
 
-        # Cancel flow on fresh plan
+        # Cancel flow on fresh plan (viewer denied, planner allowed)
         p2 = client.post(
             "/api/v1/remediations/",
-            headers=headers,
+            headers=planner_h,
             json={
                 "incident_id": inc_id,
                 "proposed_action": "clear_cache",
@@ -500,9 +510,215 @@ def test_remediation_rest_api_auth_roles_and_cancellation(tmp_path: Path) -> Non
                 "supporting_evidence_ids": ev_ids,
             },
         ).json()["id"]
+        assert (
+            client.post(
+                f"/api/v1/remediations/{p2}/cancel",
+                headers={**viewer_h, "X-Actor-Role": "admin"},
+                json={"reason": "Viewer cannot cancel"},
+            ).status_code
+            == 403
+        )
         can = client.post(
             f"/api/v1/remediations/{p2}/cancel",
-            headers=headers,
-            json={"actor": "op:alice", "reason": "No longer needed"},
+            headers=planner_h,
+            json={"reason": "No longer needed"},
         )
         assert can.status_code == 200 and can.json()["plan_status"] == "CANCELLED"
+
+
+def test_remediation_authorization_identity_and_separation_of_duties(tmp_path: Path) -> None:
+    """Security patch verification: mandatory tests 1-9 (server identity, RBAC separation, no spoof/escalation)."""
+    from app.remediation.auth import sign_remediation_token
+
+    # Even if require_ingestion_auth=False, remediation APIs MUST fail closed and never trust ingestion keys
+    settings = _sqlite_settings(tmp_path, require_ingestion_auth=False)
+    app = create_app(settings)
+    inc_svc: IncidentService = app.state.incident_service
+    inv_svc: InvestigationService = app.state.investigation_service
+    inc_svc.initialize_schema_and_seed()
+    inc_id, inv_id, ev_ids = _setup_incident_and_investigation(inc_svc, inv_svc, tag="sec")
+
+    viewer_h = {"Authorization": "Bearer tok-viewer"}
+    planner_h = {"Authorization": "Bearer tok-planner"}
+    approver_h = {"Authorization": "Bearer tok-approver"}
+    executor_h = {"Authorization": "Bearer tok-executor"}
+    ingestion_only_h = {"X-API-Key": "phase06-key", "X-Actor-Role": "sre-approver"}
+
+    # Signed bearer token verification for local dev
+    assert settings.remediation_token_secret is not None
+    signed_approver = sign_remediation_token(
+        actor_id="user:lead-signed",
+        role="approver",
+        secret=settings.remediation_token_secret,
+    )
+    signed_approver_h = {"Authorization": f"Bearer {signed_approver}"}
+
+    with TestClient(app) as client:
+        plan_resp = client.post(
+            "/api/v1/remediations/",
+            headers=planner_h,
+            json={
+                "incident_id": inc_id,
+                "investigation_id": inv_id,
+                "proposed_action": "scale_replicas",
+                "target_service": "checkout-service",
+                "action_parameters": {"replicas": 4},
+                "rationale": "Scale out during high CPU load",
+                "supporting_evidence_ids": ev_ids,
+                "created_by": "spoofed-creator",
+            },
+        )
+        assert plan_resp.status_code == 201
+        assert plan_resp.json()["created_by"] == "user:planner-sam"
+        rem_id = plan_resp.json()["id"]
+
+        assert (
+            client.post(
+                f"/api/v1/remediations/{rem_id}/request-approval",
+                headers=planner_h,
+                json={"requested_by": "spoofed-requester"},
+            ).status_code
+            == 200
+        )
+
+        # 1. Unauthenticated approval is rejected (no token, bad token, and ingestion-key-only)
+        assert client.post(f"/api/v1/remediations/{rem_id}/approve", json={"reason": "Missing auth"}).status_code == 401
+        assert (
+            client.post(
+                f"/api/v1/remediations/{rem_id}/approve",
+                headers=ingestion_only_h,
+                json={"reason": "Ingestion key cannot approve"},
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                f"/api/v1/remediations/{rem_id}/reject",
+                json={"reason": "Missing auth reject"},
+            ).status_code
+            == 401
+        )
+
+        # 2. Unauthenticated execution / rollback / cancel rejected
+        assert client.post(f"/api/v1/remediations/{rem_id}/execute", json={}).status_code == 401
+        assert client.post(f"/api/v1/remediations/{rem_id}/rollback", json={"reason": "No auth"}).status_code == 401
+        assert client.post(f"/api/v1/remediations/{rem_id}/cancel", json={"reason": "No auth"}).status_code == 401
+
+        # 3 & 5. Normal authenticated user (viewer) & planner & executor CANNOT approve; X-Actor-Role ignored
+        for bad_hdr in (
+            viewer_h,
+            {**viewer_h, "X-Actor-Role": "approver"},
+            {**viewer_h, "X-Actor-Role": "sre-approver"},
+            {**viewer_h, "X-Actor-Role": "admin"},
+            planner_h,
+            {**executor_h, "X-Actor-Role": "approver"},
+        ):
+            r = client.post(
+                f"/api/v1/remediations/{rem_id}/approve",
+                headers=bad_hdr,
+                json={"reviewed_by": "fake:admin", "reviewer_role": "sre-approver", "reason": "Try approve"},
+            )
+            assert r.status_code == 403
+            r_rej = client.post(
+                f"/api/v1/remediations/{rem_id}/reject",
+                headers=bad_hdr,
+                json={"reason": "Try reject"},
+            )
+            assert r_rej.status_code == 403
+
+        # 4 & 5. Normal authenticated user (viewer) CANNOT execute/rollback/cancel even with X-Actor-Role
+        for bad_exec_hdr in (
+            viewer_h,
+            {**viewer_h, "X-Actor-Role": "executor"},
+            {**viewer_h, "X-Actor-Role": "sre-operator"},
+            {**viewer_h, "X-Actor-Role": "admin"},
+            planner_h,
+            {**approver_h, "X-Actor-Role": "executor"},
+        ):
+            r_ex = client.post(
+                f"/api/v1/remediations/{rem_id}/execute",
+                headers=bad_exec_hdr,
+                json={"executed_by": "fake:executor"},
+            )
+            assert r_ex.status_code == 403
+            r_rb = client.post(
+                f"/api/v1/remediations/{rem_id}/rollback",
+                headers=bad_exec_hdr,
+                json={"reason": "Try rollback"},
+            )
+            assert r_rb.status_code == 403
+
+        # 6 & 8. Authorized approver approves & server records verified identity (ignores spoofed body identity/role)
+        ok_app = client.post(
+            f"/api/v1/remediations/{rem_id}/approve",
+            headers={**approver_h, "X-Actor-Role": "viewer"},
+            json={
+                "reviewed_by": "spoofed-director",
+                "reviewer_role": "super-admin",
+                "reason": "Validated scale-out v1",
+            },
+        )
+        assert ok_app.status_code == 200
+        app_body = ok_app.json()
+        assert app_body["decision"] == "APPROVED"
+        assert app_body["reviewed_by"] == "user:approver-alice"
+        assert app_body["metadata"]["authenticated_actor"] == "user:approver-alice"
+        assert app_body["metadata"]["authenticated_role"] == "approver"
+        assert app_body["metadata"]["reviewer_role"] == "approver"
+
+        # 9. Modifying plan invalidates prior approval and blocks execution until re-approved
+        mod = client.patch(
+            f"/api/v1/remediations/{rem_id}/plan",
+            headers=planner_h,
+            json={"action_parameters": {"replicas": 6}, "actor": "spoofed-mod", "reason": "Need 6 replicas"},
+        )
+        assert mod.status_code == 200 and mod.json()["plan_version"] == 2 and mod.json()["plan_status"] == "DRAFT"
+        assert client.post(f"/api/v1/remediations/{rem_id}/execute", headers=executor_h, json={}).status_code == 403
+
+        # Request & approve v2 using signed bearer approver token; execute via separate executor role
+        assert (
+            client.post(f"/api/v1/remediations/{rem_id}/request-approval", headers=planner_h, json={}).status_code
+            == 200
+        )
+        # Approver still CANNOT execute their own approval!
+        assert (
+            client.post(f"/api/v1/remediations/{rem_id}/execute", headers=signed_approver_h, json={}).status_code == 403
+        )
+
+        ok_app2 = client.post(
+            f"/api/v1/remediations/{rem_id}/approve",
+            headers=signed_approver_h,
+            json={"reason": "Approved v2 via signed token"},
+        )
+        assert ok_app2.status_code == 200 and ok_app2.json()["reviewed_by"] == "user:lead-signed"
+
+        # 7 & 8. Authorized executor executes approved v2 and identity is server-attributed
+        ok_exec = client.post(
+            f"/api/v1/remediations/{rem_id}/execute",
+            headers=executor_h,
+            json={"executed_by": "spoofed-someone", "idempotency_key": "sec-exec-v2"},
+        )
+        assert ok_exec.status_code == 200
+        assert ok_exec.json()["status"] == "EXECUTED"
+        assert ok_exec.json()["executed_by"] == "user:executor-carol"
+
+        # Rollback via authorized executor & verify complete server-attributed audit trail
+        ok_rb = client.post(
+            f"/api/v1/remediations/{rem_id}/rollback",
+            headers=executor_h,
+            json={"triggered_by": "spoofed-rb", "reason": "Post-change rollback check"},
+        )
+        assert ok_rb.status_code == 200 and ok_rb.json()["triggered_by"] == "user:executor-carol"
+
+        audit_events = client.get(f"/api/v1/remediations/{rem_id}/audit", headers=viewer_h).json()
+        by_type = {ev["event_type"]: ev for ev in audit_events}
+        assert by_type["PLAN_CREATED"]["actor"] == "user:planner-sam"
+        assert by_type["APPROVAL_REQUESTED"]["actor"] == "user:planner-sam"
+        assert by_type["PLAN_MODIFIED"]["actor"] == "user:planner-sam"
+        assert by_type["APPROVAL_REVOKED"]["actor"] == "user:planner-sam"
+        assert by_type["APPROVAL_DECIDED"]["actor"] == "user:lead-signed"
+        assert by_type["APPROVAL_DECIDED"]["metadata"]["authenticated_role"] == "approver"
+        assert by_type["EXECUTION_COMPLETED"]["actor"] == "user:executor-carol"
+        assert by_type["EXECUTION_COMPLETED"]["metadata"]["authenticated_role"] == "executor"
+        assert by_type["ROLLBACK_COMPLETED"]["actor"] == "user:executor-carol"
+        assert by_type["ROLLBACK_COMPLETED"]["metadata"]["authenticated_role"] == "executor"

@@ -102,6 +102,19 @@ class Settings(BaseSettings):
     investigation_max_critic_loops: int = Field(default=1, ge=0, le=3)
     investigation_max_tool_results: int = Field(default=50, ge=5, le=200)
 
+    # Phase 06: Remediation Governance Authentication & RBAC (server-side identity & role mapping)
+    remediation_auth_tokens: dict[str, dict[str, str]] = Field(
+        default_factory=dict,
+        description=(
+            "Server-side mapping of remediation bearer tokens to trusted actor_id and role "
+            "(viewer, planner, approver, executor). Never derived from client-supplied headers."
+        ),
+    )
+    remediation_token_secret: str | None = Field(
+        default=None,
+        description="Optional server-side HMAC-SHA256 secret for verifying signed local-dev bearer tokens.",
+    )
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

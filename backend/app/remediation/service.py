@@ -53,6 +53,7 @@ from app.remediation.schemas import (
     RemediationStatistics,
     RollbackRequestInput,
     RollbackResultSchema,
+    validate_human_actor,
 )
 
 REMEDIATION_PLANS_TOTAL = Counter(
@@ -115,6 +116,12 @@ class DuplicateRollbackError(ValueError):
 
 class InvalidRemediationStateError(ValueError):
     """Raised when an operation is disallowed in the plan's current status."""
+
+
+def _require_actor(value: str | None, field_name: str) -> str:
+    if value is None:
+        raise ValueError(f"{field_name} is required from an authenticated principal")
+    return validate_human_actor(value, field_name)
 
 
 def _compute_plan_hash(action: str, target_service: str, params: dict[str, Any], version: int) -> str:
@@ -342,6 +349,7 @@ class RemediationService:
     def modify_plan(self, remediation_id: str, req: RemediationPlanModify) -> RemediationPlanSchema:
         """Modify a plan safely; automatically increments plan_version & revokes existing approvals."""
         self.ensure_schema_and_seed()
+        actor = _require_actor(req.actor, "actor")
         now = datetime.now(UTC)
         with transaction_scope(self.incident_service.session_factory) as session:
             plan = session.get(RemediationPlanRecord, remediation_id)
@@ -390,11 +398,11 @@ class RemediationService:
                         remediation_id=plan.id,
                         incident_id=plan.incident_id,
                         event_type="APPROVAL_REVOKED",
-                        actor=req.actor,
+                        actor=actor,
                         previous_state=prev_dec,
                         new_state="REVOKED",
                         reason=f"Approval {app.id} invalidated by modification to v{plan.plan_version}",
-                        metadata={"approval_id": app.id, "new_version": plan.plan_version},
+                        metadata={"approval_id": app.id, "new_version": plan.plan_version, **(req.metadata or {})},
                     )
 
             self._append_audit(
@@ -402,7 +410,7 @@ class RemediationService:
                 remediation_id=plan.id,
                 incident_id=plan.incident_id,
                 event_type="PLAN_MODIFIED",
-                actor=req.actor,
+                actor=actor,
                 previous_state=prev_status,
                 new_state="DRAFT",
                 reason=req.reason,
@@ -410,12 +418,19 @@ class RemediationService:
                     "plan_version": plan.plan_version,
                     "plan_hash": plan.plan_hash,
                     "revoked_approvals": revoked_count,
+                    **(req.metadata or {}),
                 },
             )
             session.flush()
             return RemediationPlanSchema.model_validate(plan)
 
-    def evaluate_policy(self, remediation_id: str, *, actor: str = "policy-engine") -> PolicyEvaluationResult:
+    def evaluate_policy(
+        self,
+        remediation_id: str,
+        *,
+        actor: str = "policy-engine",
+        audit_metadata: dict[str, Any] | None = None,
+    ) -> PolicyEvaluationResult:
         """Evaluate plan against deterministic PolicyEngine and persist verdict & audit record."""
         self.ensure_schema_and_seed()
         with transaction_scope(self.incident_service.session_factory) as session:
@@ -452,7 +467,11 @@ class RemediationService:
                     previous_state=prev_status,
                     new_state=plan.plan_status,
                     reason=verdict.rationale,
-                    metadata={"failed_conditions": verdict.failed_conditions, "policy_id": verdict.policy_id},
+                    metadata={
+                        "failed_conditions": verdict.failed_conditions,
+                        "policy_id": verdict.policy_id,
+                        **(audit_metadata or {}),
+                    },
                 )
             else:
                 self.stats.policy_allowed += 1
@@ -472,6 +491,7 @@ class RemediationService:
                         "policy_id": verdict.policy_id,
                         "auto_authorized": verdict.auto_authorized,
                         "require_approval": verdict.require_approval,
+                        **(audit_metadata or {}),
                     },
                 )
             session.flush()
@@ -479,7 +499,8 @@ class RemediationService:
 
     def request_approval(self, remediation_id: str, req: ApprovalRequestInput) -> RemediationApprovalSchema:
         """Evaluate policy and create a PENDING human approval tied to current version/hash."""
-        verdict = self.evaluate_policy(remediation_id, actor=req.requested_by)
+        requester = _require_actor(req.requested_by, "requested_by")
+        verdict = self.evaluate_policy(remediation_id, actor=requester, audit_metadata=dict(req.metadata or {}))
         if not verdict.allowed:
             raise PolicyRejectedError(verdict.rationale)
 
@@ -506,7 +527,7 @@ class RemediationService:
                 remediation_id=plan.id,
                 plan_version=plan.plan_version,
                 plan_hash=plan.plan_hash,
-                requested_by=req.requested_by,
+                requested_by=requester,
                 decision="PENDING",
                 requested_at=now,
                 expires_at=min(ensure_utc(plan.expires_at) or now, now + timedelta(seconds=req.ttl_seconds)),
@@ -521,11 +542,11 @@ class RemediationService:
                 remediation_id=plan.id,
                 incident_id=plan.incident_id,
                 event_type="APPROVAL_REQUESTED",
-                actor=req.requested_by,
+                actor=requester,
                 previous_state=prev_status,
                 new_state="AWAITING_APPROVAL",
                 reason=f"Requested explicit human approval for plan v{plan.plan_version}",
-                metadata={"approval_id": app.id, "expires_at": app.expires_at.isoformat()},
+                metadata={"approval_id": app.id, "expires_at": app.expires_at.isoformat(), **(req.metadata or {})},
             )
             return RemediationApprovalSchema.model_validate(app)
 
@@ -536,6 +557,8 @@ class RemediationService:
         approve: bool,
         req: ApprovalDecisionInput,
     ) -> RemediationApprovalSchema:
+        reviewer = _require_actor(req.reviewed_by, "reviewed_by")
+        reviewer_role = (req.reviewer_role or "direct-service-reviewer").strip()
         now = datetime.now(UTC)
         with transaction_scope(self.incident_service.session_factory) as session:
             plan = session.get(RemediationPlanRecord, remediation_id)
@@ -574,20 +597,20 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=plan.incident_id,
                     event_type="APPROVAL_EXPIRED",
-                    actor=req.reviewed_by,
+                    actor=reviewer,
                     previous_state="PENDING",
                     new_state="EXPIRED",
                     reason="Approval expired prior to review",
-                    metadata={"approval_id": latest.id},
+                    metadata={"approval_id": latest.id, **(req.metadata or {})},
                 )
                 session.flush()
                 raise ApprovalRequiredError("Approval expired before review")
 
-            latest.reviewed_by = req.reviewed_by
+            latest.reviewed_by = reviewer
             latest.decided_at = now
             latest.decision_reason = req.reason
             meta = dict(latest.metadata_json or {})
-            meta["reviewer_role"] = req.reviewer_role
+            meta["reviewer_role"] = reviewer_role
             meta.update(req.metadata)
             latest.metadata_json = meta
 
@@ -601,11 +624,16 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=plan.incident_id,
                     event_type="APPROVAL_DECIDED",
-                    actor=req.reviewed_by,
+                    actor=reviewer,
                     previous_state=prev_status,
                     new_state="APPROVED",
                     reason=req.reason,
-                    metadata={"approval_id": latest.id, "decision": "APPROVED", "role": req.reviewer_role},
+                    metadata={
+                        "approval_id": latest.id,
+                        "decision": "APPROVED",
+                        "role": reviewer_role,
+                        **(req.metadata or {}),
+                    },
                 )
             else:
                 latest.decision = "REJECTED"
@@ -617,11 +645,16 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=plan.incident_id,
                     event_type="APPROVAL_DECIDED",
-                    actor=req.reviewed_by,
+                    actor=reviewer,
                     previous_state=prev_status,
                     new_state="REJECTED",
                     reason=req.reason,
-                    metadata={"approval_id": latest.id, "decision": "REJECTED", "role": req.reviewer_role},
+                    metadata={
+                        "approval_id": latest.id,
+                        "decision": "REJECTED",
+                        "role": reviewer_role,
+                        **(req.metadata or {}),
+                    },
                 )
             session.flush()
             return RemediationApprovalSchema.model_validate(latest)
@@ -635,6 +668,8 @@ class RemediationService:
     def execute_plan(self, remediation_id: str, req: ExecutionRequestInput) -> ExecutionResultSchema:
         """Controlled Execution Gateway enforcing policy, approval, locking, timeout & idempotency."""
         self.ensure_schema_and_seed()
+        executor = _require_actor(req.executed_by, "executed_by")
+        audit_meta = dict(req.metadata or {})
         lock = self._get_lock(remediation_id)
         if not lock.acquire(blocking=False):
             self.stats.executions_blocked += 1
@@ -689,9 +724,10 @@ class RemediationService:
                         remediation_id=plan.id,
                         incident_id=plan.incident_id,
                         event_type="POLICY_REJECTED",
-                        actor=req.executed_by,
+                        actor=executor,
                         new_state="POLICY_REJECTED",
                         reason=f"Execution blocked on policy revalidation: {verdict.rationale}",
+                        metadata=audit_meta,
                     )
                     raise PolicyRejectedError(verdict.rationale)
 
@@ -723,11 +759,11 @@ class RemediationService:
                             remediation_id=plan.id,
                             incident_id=plan.incident_id,
                             event_type="APPROVAL_EXPIRED",
-                            actor=req.executed_by,
+                            actor=executor,
                             previous_state="APPROVED",
                             new_state="EXPIRED",
                             reason="Approval expired prior to execution",
-                            metadata={"approval_id": app.id},
+                            metadata={"approval_id": app.id, **audit_meta},
                         )
                         session.flush()
                         raise ApprovalRequiredError("Approval expired; re-approval required before execution")
@@ -756,7 +792,7 @@ class RemediationService:
                     post_state={},
                     output={},
                     verified_outcome=False,
-                    executed_by=req.executed_by,
+                    executed_by=executor,
                     started_at=now,
                 )
                 session.add(exec_rec)
@@ -773,11 +809,11 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=inc_id,
                     event_type="EXECUTION_STARTED",
-                    actor=req.executed_by,
+                    actor=executor,
                     previous_state=prev_status,
                     new_state="EXECUTING",
                     reason=f"Executing {action_id} on {target_svc} via {self.adapter.adapter_name}",
-                    metadata={"execution_id": exec_id, "idempotency_key": idem_key},
+                    metadata={"execution_id": exec_id, "idempotency_key": idem_key, **audit_meta},
                 )
 
             # 2. Controlled Adapter Invocation with Strict Timeout
@@ -826,11 +862,11 @@ class RemediationService:
                         remediation_id=plan.id,
                         incident_id=plan.incident_id,
                         event_type="EXECUTION_COMPLETED",
-                        actor=req.executed_by,
+                        actor=executor,
                         previous_state="EXECUTING",
                         new_state="EXECUTED",
                         reason=f"Action {action_id} succeeded and outcome verified",
-                        metadata={"execution_id": exec_id, "duration_ms": dur_ms},
+                        metadata={"execution_id": exec_id, "duration_ms": dur_ms, **audit_meta},
                     )
                 else:
                     final_exec_status = "TIMED_OUT" if timed_out else "FAILED"
@@ -853,11 +889,11 @@ class RemediationService:
                         remediation_id=plan.id,
                         incident_id=plan.incident_id,
                         event_type="EXECUTION_FAILED",
-                        actor=req.executed_by,
+                        actor=executor,
                         previous_state="EXECUTING",
                         new_state="FAILED",
                         reason=exec_rec_db.error_details or "Execution failed",
-                        metadata={"execution_id": exec_id, "timed_out": timed_out},
+                        metadata={"execution_id": exec_id, "timed_out": timed_out, **audit_meta},
                     )
                 session.flush()
                 result_schema = ExecutionResultSchema.model_validate(exec_rec_db)
@@ -868,8 +904,9 @@ class RemediationService:
                     self.rollback_plan(
                         remediation_id,
                         RollbackRequestInput(
-                            triggered_by=req.executed_by,
+                            triggered_by=executor,
                             reason="Automatic rollback triggered on failed execution",
+                            metadata=audit_meta,
                         ),
                     )
             return result_schema
@@ -882,6 +919,8 @@ class RemediationService:
     def rollback_plan(self, remediation_id: str, req: RollbackRequestInput) -> RollbackResultSchema:
         """Restore captured pre_state cleanly, verify restoration, and block duplicate rollbacks."""
         self.ensure_schema_and_seed()
+        triggered_by = _require_actor(req.triggered_by, "triggered_by")
+        audit_meta = dict(req.metadata or {})
         now = datetime.now(UTC)
         with transaction_scope(self.incident_service.session_factory) as session:
             plan = session.get(RemediationPlanRecord, remediation_id)
@@ -918,11 +957,11 @@ class RemediationService:
                 remediation_id=plan.id,
                 incident_id=plan.incident_id,
                 event_type="ROLLBACK_STARTED",
-                actor=req.triggered_by,
+                actor=triggered_by,
                 previous_state=prev_status,
                 new_state="ROLLING_BACK",
                 reason=req.reason,
-                metadata={"execution_id": exec_id},
+                metadata={"execution_id": exec_id, **audit_meta},
             )
 
         t0 = time.perf_counter()
@@ -945,7 +984,7 @@ class RemediationService:
                 restored_state=rb_out.restored_state,
                 verified=rb_out.verified,
                 error_details=rb_out.error_details,
-                triggered_by=req.triggered_by,
+                triggered_by=triggered_by,
                 reason=req.reason,
                 started_at=now,
                 completed_at=datetime.now(UTC),
@@ -961,11 +1000,11 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=plan.incident_id,
                     event_type="ROLLBACK_COMPLETED",
-                    actor=req.triggered_by,
+                    actor=triggered_by,
                     previous_state=prev_status,
                     new_state="ROLLED_BACK",
                     reason="Pre-execution state restored and verified",
-                    metadata={"execution_id": exec_id, "duration_ms": dur_ms},
+                    metadata={"execution_id": exec_id, "duration_ms": dur_ms, **audit_meta},
                 )
             else:
                 self.stats.rollbacks_failed += 1
@@ -975,17 +1014,18 @@ class RemediationService:
                     remediation_id=plan.id,
                     incident_id=plan.incident_id,
                     event_type="ROLLBACK_FAILED",
-                    actor=req.triggered_by,
+                    actor=triggered_by,
                     previous_state=prev_status,
                     new_state=plan.plan_status,
                     reason=rb_out.error_details or "Rollback verification failed",
-                    metadata={"execution_id": exec_id},
+                    metadata={"execution_id": exec_id, **audit_meta},
                 )
             session.flush()
             return RollbackResultSchema.model_validate(rb_rec)
 
     def cancel_plan(self, remediation_id: str, req: CancelPlanInput) -> RemediationPlanSchema:
         """Cancel a remediation plan prior to execution and revoke pending/approved grants."""
+        actor = _require_actor(req.actor, "actor")
         now = datetime.now(UTC)
         with transaction_scope(self.incident_service.session_factory) as session:
             plan = session.get(RemediationPlanRecord, remediation_id)
@@ -1005,10 +1045,11 @@ class RemediationService:
                 remediation_id=plan.id,
                 incident_id=plan.incident_id,
                 event_type="PLAN_CANCELLED",
-                actor=req.actor,
+                actor=actor,
                 previous_state=prev,
                 new_state="CANCELLED",
                 reason=req.reason,
+                metadata=dict(req.metadata or {}),
             )
             session.flush()
             return RemediationPlanSchema.model_validate(plan)

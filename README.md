@@ -95,6 +95,7 @@ Open `http://127.0.0.1:5173`. Run frontend unit/integration tests and production
 cd frontend
 npm test
 npm run build
+npm run test:e2e   # runs headless Chrome Playwright smoke & RBAC suite against http://127.0.0.1:5173
 ```
 
 ### 4. Run Tests & Static Checks
@@ -127,7 +128,7 @@ docker compose --profile core up -d
 
 ## Screenshots
 
-- Live headless/automated Chrome screenshot capture via `chrome_devtools` is pending an interactive Chrome remote-debugging session (`DevToolsActivePort` not active in this non-GUI runner); UI routes, RBAC controls, evidence/hypothesis separation, recovery state isolation, and missing-telemetry banners are verified via Vitest (`4/4` suites) and production `tsc -b && vite build`.
+Verified live headless Chrome screenshots (10 views across all 9 Command Center routes, plus Approver & Executor RBAC duty-separation captures) were recorded locally under `metrics/phase_08_dashboard/screenshots/` via `npm run test:e2e` (`frontend/e2e/verify_dashboard.mjs`).
 
 ## Evaluation
 
@@ -136,5 +137,5 @@ docker compose --profile core up -d
 - **Phase 05 Multi-Agent Investigation & RCA:** Verified PostgreSQL checkpoint resumption, Critic unsupported-claim rejection, empty-evidence `INCONCLUSIVE` gating, and live shared `Ollama` (`llama3.2:3b`) integration (`46/47` tests passing including live Postgres + Ollama; `596.20 ms` mocked synthetic Top-1=`1.0` cascade RCA vs `24.9s` mean live `llama3.2:3b` execution). Reproduce via `cd backend && uv run python -m app.investigations.phase05_benchmark`.
 - **Phase 06 Autonomous Remediation & Governance (Simulated Infra Adapter):** Benchmarked against live PostgreSQL 16 (`21` valid plans created, `p50 = 14.41 ms`; `5` unsafe/invalid plans rejected; `21` policy evaluations at `61.9%` allow / `38.1%` rejection, `p50 = 18.12 ms`; `5` approval decisions, `4` verified executions at `100%` success with `4` duplicate/re-execution blocks; `2/2` verified rollbacks; `231` append-only audit events; `100` REST API calls at `89.78 req/s`, `0` errors, `p50 = 9.67 ms`; `51/52` Pytest checks passed including live Postgres/NATS/Ollama and Phase 06 RBAC/identity security patch checks). Reproduce via `cd backend && uv run python -m app.remediation.phase06_benchmark`.
 - **Phase 07 Recovery Verification & Resilience Hardening (Simulated Infra & Live PostgreSQL 16 + NATS):** Evaluated across `SRE-R01`..`SRE-R10` (`1.0` decision accuracy, `0.0` false recovery rate, `1.0` partial-recovery detection, regression & incompatible-baseline detection verified, `p50 = 49.492 ms`, `p95 = 76.489 ms`); live NATS JetStream reconnect + duplicate suppression verified; `90` REST API calls at `90.2 req/s` (`0` errors, `p50 = 9.2698 ms`); PostgreSQL 16 transaction rollback & Alembic `0004` lifecycle verified; `56/57` Pytest checks passed (`78.38s` incl. live Postgres 16, NATS, Ollama `llama3.2:3b`, and all RBAC/resilience tests). Reproduce via `cd backend && uv run python -m app.recovery.phase07_benchmark`.
-- **Phase 08 Incident Command Center & Platform Observability:** Production Vite build transformed `2,076` modules in `4.09s` (`796,704` B raw / `226.90 kB` measured gzip chunks); Vitest `4/4` test blocks passed (`679ms` test exec); `110` HTTP probes across 11 endpoints returned `0` errors (`p50 = 1.76–6.76 ms` DB-backed routes, `p50 = 1917.4–2632.2 ms` external observability probes when Prom/Loki/Tempo are stopped); `6/6` RBAC probes enforced 401/403 separation (`256.48 -> 267.63 MB` RSS); full backend regression suite passed `57/58` Pytest checks (`91.75s` incl. live Postgres 16, NATS, Ollama `llama3.2:3b`), Ruff `0` (`215` files), MyPy `0` (`193` source files).
+- **Phase 08 Incident Command Center & Platform Observability:** Production Vite build transformed `2,076` modules in `3.46s` (`796,704` B raw / `226.90 kB` measured gzip chunks); Vitest `4/4` test blocks passed (`699ms` exec); Playwright headless Chrome verified `9/9` routes and captured `10` screenshots (`0` page/console errors, `9/9` RBAC & duty-separation checks, live approval transition & `403` bypass rejection); bounded concurrent probing + configurable timeouts + 5s TTL caching improved `/api/v1/platform/health` and `/api/v1/telemetry/overview` unavailable `p50` latency from `2632.2 / 1917.4 ms` down to `450.1 / 416.2 ms` cold (`11.6 / 2.4 ms` cached) and `77.3 / 41.2 ms` cold (`9.1 / 2.0 ms` cached) against healthy HTTP stubs (`114.25 req/s` across 110 endpoint probes); full backend regression suite passed `58/59` Pytest checks (`79.69s` incl. live Postgres 16, NATS, Ollama `llama3.2:3b`), Ruff `0` (`215` files), MyPy `0` (`193` source files).
 - Full end-to-end multi-dataset benchmark evaluation and final portfolio reporting will be added in Phase 09.

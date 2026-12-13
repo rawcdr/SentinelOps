@@ -14,6 +14,8 @@ dependencies = [
     "alembic==1.14.0",
     "fastapi==0.115.6",
     "httpx==0.28.1",
+    "langchain-ollama==0.2.2",
+    "langgraph==0.2.60",
     "nats-py==2.9.0",
     "numpy==2.2.1",
     "opentelemetry-api==1.29.0",
@@ -74,7 +76,28 @@ warn_unused_configs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*", "psutil", "psutil.*", "yaml", "yaml.*", "nats", "nats.*", "sklearn", "sklearn.*", "joblib", "joblib.*"]
+module = [
+    "pyarrow",
+    "pyarrow.*",
+    "psutil",
+    "psutil.*",
+    "yaml",
+    "yaml.*",
+    "nats",
+    "nats.*",
+    "sklearn",
+    "sklearn.*",
+    "joblib",
+    "joblib.*",
+    "langgraph",
+    "langgraph.*",
+    "langchain_core",
+    "langchain_core.*",
+    "langchain_ollama",
+    "langchain_ollama.*",
+    "ollama",
+    "ollama.*",
+]
 ignore_missing_imports = true
 
 [project.scripts]

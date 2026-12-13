@@ -96,6 +96,12 @@ class Settings(BaseSettings):
     )
     nats_incidents_dlq_stream_name: str = Field(default="SENTINELOPS_INCIDENTS_DLQ")
 
+    # Phase 05: Multi-Agent Investigation & RCA (LangGraph + Shared Ollama)
+    ollama_timeout_s: float = Field(default=30.0, gt=0.5, le=300.0)
+    investigation_max_retries: int = Field(default=2, ge=0, le=5)
+    investigation_max_critic_loops: int = Field(default=1, ge=0, le=3)
+    investigation_max_tool_results: int = Field(default=50, ge=5, le=200)
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

@@ -11,6 +11,7 @@ from app.config.settings import Settings, get_settings
 from app.core.logging import configure_logging
 from app.detection.services.detection_service import DetectionService
 from app.incidents.incident_service import IncidentService
+from app.investigations.service import InvestigationService
 from app.telemetry.services.telemetry_service import TelemetryService
 
 
@@ -36,7 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description="Autonomous SRE Incident Commander — Phase 04 Incident Management & Detection API",
+        description="Autonomous SRE Incident Commander — Phase 05 Multi-Agent Investigation & RCA API",
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
@@ -46,7 +47,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved_settings,
         nats_manager=telemetry_service.nats_manager,
     )
-    application.state.incident_service = IncidentService(resolved_settings)
+    incident_service = IncidentService(resolved_settings)
+    application.state.incident_service = incident_service
+    application.state.investigation_service = InvestigationService(
+        resolved_settings,
+        incident_service=incident_service,
+    )
     application.dependency_overrides[get_settings] = lambda: resolved_settings
 
     application.add_middleware(

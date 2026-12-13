@@ -54,6 +54,9 @@ class NatsJetStreamManager:
             return
         if not self.breaker.allow_request():
             raise CircuitOpenError("NATS circuit breaker is open")
+        # Clear stale disconnected client handle before reconnecting
+        if self._nc is not None and not self._nc.is_connected:
+            await self.close()
         try:
             self._nc = await nats.connect(
                 servers=[self.nats_url],

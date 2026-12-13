@@ -114,12 +114,8 @@ def create_checkout_app(
             if resp.status_code >= 400:
                 span.set_status(trace.Status(trace.StatusCode.ERROR, f"payment HTTP {resp.status_code}"))
                 err_counter.labels(service="checkout-service", endpoint="/checkout").inc()
-                req_counter.labels(
-                    service="checkout-service", endpoint="/checkout", status_code="502"
-                ).inc()
-                req_latency.labels(service="checkout-service", endpoint="/checkout").observe(
-                    time.perf_counter() - t0
-                )
+                req_counter.labels(service="checkout-service", endpoint="/checkout", status_code="502").inc()
+                req_latency.labels(service="checkout-service", endpoint="/checkout").observe(time.perf_counter() - t0)
                 log_entry = {
                     "timestamp": datetime.now(UTC).isoformat(),
                     "service": "checkout-service",
@@ -132,12 +128,8 @@ def create_checkout_app(
                 print(json.dumps(log_entry), file=sys.stderr)
                 raise HTTPException(status_code=502, detail="Downstream payment failure")
 
-            req_counter.labels(
-                service="checkout-service", endpoint="/checkout", status_code="200"
-            ).inc()
-            req_latency.labels(service="checkout-service", endpoint="/checkout").observe(
-                time.perf_counter() - t0
-            )
+            req_counter.labels(service="checkout-service", endpoint="/checkout", status_code="200").inc()
+            req_latency.labels(service="checkout-service", endpoint="/checkout").observe(time.perf_counter() - t0)
             log_entry = {
                 "timestamp": datetime.now(UTC).isoformat(),
                 "service": "checkout-service",

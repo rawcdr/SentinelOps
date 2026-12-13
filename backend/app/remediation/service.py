@@ -172,6 +172,10 @@ class RemediationService:
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sentinelops-remediation")
         self._seeded = False
 
+    def shutdown(self) -> None:
+        """Release bounded executor worker threads gracefully on application shutdown."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
     def _get_lock(self, remediation_id: str) -> threading.Lock:
         with self._locks_guard:
             if remediation_id not in self._locks:

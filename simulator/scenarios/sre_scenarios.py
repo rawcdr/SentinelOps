@@ -280,33 +280,79 @@ def build_all_sre_scenarios() -> list[SyntheticScenario]:
         return scen
 
     _add_metric_scenario(
-        "SRE-001", "CPU Spike", "checkout-service CPU loop", "checkout-service",
-        "cpu_utilization", 25.0, [92.0, 96.5, 97.2, 95.8, 94.0], "cpu_saturation",
+        "SRE-001",
+        "CPU Spike",
+        "checkout-service CPU loop",
+        "checkout-service",
+        "cpu_utilization",
+        25.0,
+        [92.0, 96.5, 97.2, 95.8, 94.0],
+        "cpu_saturation",
     )
     _add_metric_scenario(
-        "SRE-002", "Memory Pressure", "payment-service memory leak", "payment-service",
-        "memory_utilization", 48.0, [79.0, 84.0, 88.5, 93.0, 96.5], "memory_pressure",
+        "SRE-002",
+        "Memory Pressure",
+        "payment-service memory leak",
+        "payment-service",
+        "memory_utilization",
+        48.0,
+        [79.0, 84.0, 88.5, 93.0, 96.5],
+        "memory_pressure",
     )
     _add_metric_scenario(
-        "SRE-003", "Database Connection Exhaustion", "postgres-db pool exhausted", "postgres-db",
-        "db_pool_utilization", 0.35, [0.89, 0.96, 0.99, 1.0, 1.0], "db_connection_saturation", unit="ratio",
+        "SRE-003",
+        "Database Connection Exhaustion",
+        "postgres-db pool exhausted",
+        "postgres-db",
+        "db_pool_utilization",
+        0.35,
+        [0.89, 0.96, 0.99, 1.0, 1.0],
+        "db_connection_saturation",
+        unit="ratio",
     )
     _add_metric_scenario(
-        "SRE-004", "API Latency Increase", "checkout-service tail latency", "checkout-service",
-        "p95_latency_ms", 45.0, [480.0, 950.0, 1320.0, 1450.0], "api_latency_high", unit="ms",
+        "SRE-004",
+        "API Latency Increase",
+        "checkout-service tail latency",
+        "checkout-service",
+        "p95_latency_ms",
+        45.0,
+        [480.0, 950.0, 1320.0, 1450.0],
+        "api_latency_high",
+        unit="ms",
     )
     _add_metric_scenario(
-        "SRE-005", "HTTP 500 Increase", "checkout-service 5xx burst", "checkout-service",
-        "http_5xx_rate", 0.004, [0.12, 0.28, 0.35, 0.40], "http_error_rate_high", unit="ratio",
+        "SRE-005",
+        "HTTP 500 Increase",
+        "checkout-service 5xx burst",
+        "checkout-service",
+        "http_5xx_rate",
+        0.004,
+        [0.12, 0.28, 0.35, 0.40],
+        "http_error_rate_high",
+        unit="ratio",
         attrs={"request_count": 120},
     )
     _add_metric_scenario(
-        "SRE-006", "Service Unavailable", "payment-service health check failed", "payment-service",
-        "health_check_status", 1.0, [0.0, 0.0, 0.0, 0.0], "service_unavailable", unit="bool",
+        "SRE-006",
+        "Service Unavailable",
+        "payment-service health check failed",
+        "payment-service",
+        "health_check_status",
+        1.0,
+        [0.0, 0.0, 0.0, 0.0],
+        "service_unavailable",
+        unit="bool",
     )
     _add_metric_scenario(
-        "SRE-007", "Disk Pressure", "postgres-db WAL volume near full", "postgres-db",
-        "disk_utilization", 52.0, [86.0, 90.0, 94.0, 97.0], "disk_pressure",
+        "SRE-007",
+        "Disk Pressure",
+        "postgres-db WAL volume near full",
+        "postgres-db",
+        "disk_utilization",
+        52.0,
+        [86.0, 90.0, 94.0, 97.0],
+        "disk_pressure",
     )
 
     # SRE-008: Network latency via distributed trace spans

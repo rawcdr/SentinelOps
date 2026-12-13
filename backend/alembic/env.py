@@ -5,6 +5,7 @@ from logging.config import fileConfig
 
 import app.incidents.models  # noqa: F401  # Register Phase 04 ORM metadata
 import app.investigations.models  # noqa: F401  # Register Phase 05 ORM metadata
+import app.recovery.models  # noqa: F401  # Register Phase 07 ORM metadata
 import app.remediation.models  # noqa: F401  # Register Phase 06 ORM metadata
 from alembic import context
 from app.config.settings import get_settings

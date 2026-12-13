@@ -98,9 +98,7 @@ def create_payment_app(
             if body.simulate_error:
                 span.set_status(trace.Status(trace.StatusCode.ERROR, "simulated payment failure"))
                 err_counter.labels(service="payment-service", endpoint="/payments/charge").inc()
-                req_counter.labels(
-                    service="payment-service", endpoint="/payments/charge", status_code="500"
-                ).inc()
+                req_counter.labels(service="payment-service", endpoint="/payments/charge", status_code="500").inc()
                 req_latency.labels(service="payment-service", endpoint="/payments/charge").observe(
                     time.perf_counter() - t0
                 )
@@ -116,12 +114,8 @@ def create_payment_app(
                 print(json.dumps(log_entry), file=sys.stderr)
                 raise HTTPException(status_code=500, detail="Simulated payment gateway failure")
 
-            req_counter.labels(
-                service="payment-service", endpoint="/payments/charge", status_code="200"
-            ).inc()
-            req_latency.labels(service="payment-service", endpoint="/payments/charge").observe(
-                time.perf_counter() - t0
-            )
+            req_counter.labels(service="payment-service", endpoint="/payments/charge", status_code="200").inc()
+            req_latency.labels(service="payment-service", endpoint="/payments/charge").observe(time.perf_counter() - t0)
             log_entry = {
                 "timestamp": datetime.now(UTC).isoformat(),
                 "service": "payment-service",

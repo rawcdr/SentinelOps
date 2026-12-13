@@ -115,6 +115,17 @@ class Settings(BaseSettings):
         description="Optional server-side HMAC-SHA256 secret for verifying signed local-dev bearer tokens.",
     )
 
+    # Phase 07: Independent Recovery Verification & Resilience Hardening
+    recovery_default_min_samples: int = Field(default=3, ge=1, le=100)
+    recovery_default_sustained_seconds: float = Field(default=60.0, ge=1.0, le=3600.0)
+    recovery_default_max_duration_seconds: float = Field(default=300.0, ge=5.0, le=7200.0)
+    recovery_default_poll_interval_seconds: float = Field(default=10.0, ge=0.1, le=300.0)
+    recovery_baseline_ttl_seconds: float = Field(default=7200.0, ge=60.0, le=86400.0)
+    recovery_slo_availability_target: float = Field(default=0.99, ge=0.5, le=1.0)
+    recovery_slo_p95_latency_ms: float = Field(default=350.0, gt=1.0, le=60000.0)
+    recovery_slo_error_rate_target: float = Field(default=0.02, ge=0.0, le=1.0)
+    nats_recovery_stream_name: str = Field(default="SENTINELOPS_RECOVERY")
+
     repo_root: Path = Field(default_factory=_default_repo_root)
     peripherals_dir: Path | None = Field(default=None)
     metrics_dir: Path | None = Field(default=None)

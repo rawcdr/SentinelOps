@@ -1,1 +1,1 @@
-﻿"""simulator.scenarios package boundary (Phase 00 scaffold)."""
+"""simulator.scenarios package boundary (Phase 00 scaffold)."""

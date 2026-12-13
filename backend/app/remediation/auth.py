@@ -34,16 +34,40 @@ PERM_REJECT = "remediation:reject"
 PERM_EXECUTE = "remediation:execute"
 PERM_ROLLBACK = "remediation:rollback"
 PERM_CANCEL = "remediation:cancel"
+PERM_RECOVERY_READ = "recovery:read"
+PERM_RECOVERY_VERIFY = "recovery:verify"
+PERM_RECOVERY_CANCEL = "recovery:cancel"
 
 # Strictly separated least-privilege roles:
 # - No single role holds both approval/rejection and execution/rollback permissions.
 # - `viewer` is an authenticated read-only user with zero state-mutating permissions.
 ROLE_PERMISSIONS: dict[RemediationRole, frozenset[str]] = {
-    "viewer": frozenset({PERM_READ}),
-    "planner": frozenset({PERM_READ, PERM_PLAN, PERM_EVALUATE, PERM_REQUEST_APPROVAL, PERM_CANCEL}),
-    "approver": frozenset({PERM_READ, PERM_APPROVE, PERM_REJECT, PERM_CANCEL}),
+    "viewer": frozenset({PERM_READ, PERM_RECOVERY_READ}),
+    "planner": frozenset(
+        {
+            PERM_READ,
+            PERM_PLAN,
+            PERM_EVALUATE,
+            PERM_REQUEST_APPROVAL,
+            PERM_CANCEL,
+            PERM_RECOVERY_READ,
+            PERM_RECOVERY_VERIFY,
+        }
+    ),
+    "approver": frozenset({PERM_READ, PERM_APPROVE, PERM_REJECT, PERM_CANCEL, PERM_RECOVERY_READ}),
     "executor": frozenset(
-        {PERM_READ, PERM_PLAN, PERM_EVALUATE, PERM_REQUEST_APPROVAL, PERM_EXECUTE, PERM_ROLLBACK, PERM_CANCEL}
+        {
+            PERM_READ,
+            PERM_PLAN,
+            PERM_EVALUATE,
+            PERM_REQUEST_APPROVAL,
+            PERM_EXECUTE,
+            PERM_ROLLBACK,
+            PERM_CANCEL,
+            PERM_RECOVERY_READ,
+            PERM_RECOVERY_VERIFY,
+            PERM_RECOVERY_CANCEL,
+        }
     ),
 }
 

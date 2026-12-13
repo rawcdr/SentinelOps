@@ -1,1 +1,1 @@
-﻿"""simulator.generators package boundary (Phase 00 scaffold)."""
+"""simulator.generators package boundary (Phase 00 scaffold)."""

@@ -30,6 +30,7 @@ TimelineEventType = Literal[
     "INCIDENT_RESOLVED",
     "INCIDENT_CLOSED",
     "INCIDENT_REOPENED",
+    "RECOVERY_VERIFICATION_RECORDED",
 ]
 
 

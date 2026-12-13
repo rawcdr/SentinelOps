@@ -1,7 +1,7 @@
 # SentinelOps — Autonomous SRE Incident Commander
 
-> **Current Status:** Phase 07 — Recovery Verification & Production Hardening Complete.  
-> Phases 00–07 (foundation, data engineering, FastAPI/OTLP ingestion & NATS JetStream, deterministic detection & correlation, PostgreSQL 16 incident management, LangGraph multi-agent investigation sharing local `Ollama` `llama3.2:3b`, policy-controlled remediation with server-side RBAC, and independent multi-signal recovery verification, SLO checks, NATS/DB resilience hardening, and `SRE-R01`..`SRE-R10` synthetic evaluation persisted via Alembic `0004`) are implemented and verified. React Command Center UI (Phase 08) and final end-to-end evaluation suite (Phase 09) remain planned.
+> **Current Status:** Phase 08 — Incident Command Center & Platform Observability Complete.  
+> Phases 00–08 (foundation, data engineering, FastAPI/OTLP ingestion & NATS JetStream, deterministic detection & correlation, PostgreSQL 16 incident management, LangGraph multi-agent investigation sharing local `Ollama` `llama3.2:3b`, policy-controlled remediation with server-side RBAC, independent multi-signal recovery verification, and the full React + TypeScript + Vite Incident Command Center with read-only observability endpoints) are implemented and verified. Final end-to-end evaluation suite (Phase 09) remains planned.
 
 ## Overview
 
@@ -78,13 +78,24 @@ cd backend
 uv run python -m app.data.services.phase01_runner
 ```
 
-### 3. Run Frontend Locally
+### 3. Run Frontend + Backend Command Center Together
+Start the FastAPI backend first (configure `DATABASE_URL` and server-side `REMEDIATION_AUTH_TOKENS` if testing remediation/recovery authentication):
+```powershell
+cd backend
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+In a second terminal, start the React + Vite Command Center UI (Vite dev/preview proxies `/api`, `/health`, and `/metrics` to `http://127.0.0.1:8000`):
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`.
+Open `http://127.0.0.1:5173`. Run frontend unit/integration tests and production build verification via:
+```powershell
+cd frontend
+npm test
+npm run build
+```
 
 ### 4. Run Tests & Static Checks
 ```powershell
@@ -111,12 +122,12 @@ docker compose --profile core up -d
 - **Phase 05 (Done):** LangGraph multi-agent investigation & RCA (`context_loader`, `triage_agent`, parallel `metrics`/`logs`/`traces`, `rca_agent`, `critic_agent`) sharing local `Ollama` (`llama3.2:3b`), 10 read-only DB tools, PostgreSQL checkpoint persistence & resume, Prometheus/OTel observability, and `/api/v1/investigations/*` async API.
 - **Phase 06 (Done):** Allowlisted remediation registry (`6` safe actions), deterministic policy engine (`pol_low_risk_auto`..`pol_critical_deny_default`), version-bound human approval workflow, locked/idempotent execution gateway (`SimulatedInfrastructureAdapter`), verified rollback management, append-only audit trail (`0003_phase06_remediation`), server-side token/HMAC RBAC separating `approver` and `executor` identities (never trusting client `X-Actor-Role`), and authenticated `/api/v1/remediations/*` REST API.
 - **Phase 07 (Done):** Independent multi-signal recovery verification (`HealthCheckRunner`, `MetricRecoveryChecker`, `LogRecoveryChecker`, `TraceRecoveryChecker`, `SLORecoveryChecker`), baseline & window management, deterministic `RecoveryDecisionEngine` (`RECOVERED`, `PARTIALLY_RECOVERED`, `NOT_RECOVERED`, `INCONCLUSIVE`, `VERIFICATION_FAILED`, `TIMED_OUT`), Phase 04 lifecycle resolution & recurrence reopening, NATS reconnect/circuit-breaker hardening, server-side RBAC on `/api/v1/recovery/*`, Alembic `0004_phase07_recovery`, and `SRE-R01`..`SRE-R10` synthetic recovery evaluation.
-- **Phase 08 (Next):** Full React + TypeScript Incident Command Center UI.
-- **Phase 09:** End-to-end benchmark evaluation suite & final reporting.
+- **Phase 08 (Done):** Full React 19 + TypeScript + Vite Incident Command Center (`Overview`, `Incidents`, `IncidentDetail`, `Investigations`, `Remediations`, `Recovery`, `Services`, `Telemetry`, `PlatformHealth`) backed by real FastAPI routers + new `/api/v1/auth/me`, `/api/v1/platform/health`, and `/api/v1/telemetry/*` read-only endpoints; server-side RBAC session resolution (in-memory tokens, zero client `X-Actor-Role`), separation of observed evidence from `HYPOTHESIS ONLY` AI outputs, and explicit missing-telemetry handling.
+- **Phase 09 (Next):** End-to-end benchmark evaluation suite & final reporting.
 
 ## Screenshots
 
-*Screenshots will be added in Phase 08 once the Incident Command Center dashboard is connected to live telemetry and incident workflows.*
+- Live headless/automated Chrome screenshot capture via `chrome_devtools` is pending an interactive Chrome remote-debugging session (`DevToolsActivePort` not active in this non-GUI runner); UI routes, RBAC controls, evidence/hypothesis separation, recovery state isolation, and missing-telemetry banners are verified via Vitest (`4/4` suites) and production `tsc -b && vite build`.
 
 ## Evaluation
 
@@ -125,4 +136,5 @@ docker compose --profile core up -d
 - **Phase 05 Multi-Agent Investigation & RCA:** Verified PostgreSQL checkpoint resumption, Critic unsupported-claim rejection, empty-evidence `INCONCLUSIVE` gating, and live shared `Ollama` (`llama3.2:3b`) integration (`46/47` tests passing including live Postgres + Ollama; `596.20 ms` mocked synthetic Top-1=`1.0` cascade RCA vs `24.9s` mean live `llama3.2:3b` execution). Reproduce via `cd backend && uv run python -m app.investigations.phase05_benchmark`.
 - **Phase 06 Autonomous Remediation & Governance (Simulated Infra Adapter):** Benchmarked against live PostgreSQL 16 (`21` valid plans created, `p50 = 14.41 ms`; `5` unsafe/invalid plans rejected; `21` policy evaluations at `61.9%` allow / `38.1%` rejection, `p50 = 18.12 ms`; `5` approval decisions, `4` verified executions at `100%` success with `4` duplicate/re-execution blocks; `2/2` verified rollbacks; `231` append-only audit events; `100` REST API calls at `89.78 req/s`, `0` errors, `p50 = 9.67 ms`; `51/52` Pytest checks passed including live Postgres/NATS/Ollama and Phase 06 RBAC/identity security patch checks). Reproduce via `cd backend && uv run python -m app.remediation.phase06_benchmark`.
 - **Phase 07 Recovery Verification & Resilience Hardening (Simulated Infra & Live PostgreSQL 16 + NATS):** Evaluated across `SRE-R01`..`SRE-R10` (`1.0` decision accuracy, `0.0` false recovery rate, `1.0` partial-recovery detection, regression & incompatible-baseline detection verified, `p50 = 49.492 ms`, `p95 = 76.489 ms`); live NATS JetStream reconnect + duplicate suppression verified; `90` REST API calls at `90.2 req/s` (`0` errors, `p50 = 9.2698 ms`); PostgreSQL 16 transaction rollback & Alembic `0004` lifecycle verified; `56/57` Pytest checks passed (`78.38s` incl. live Postgres 16, NATS, Ollama `llama3.2:3b`, and all RBAC/resilience tests). Reproduce via `cd backend && uv run python -m app.recovery.phase07_benchmark`.
-- Full end-to-end dataset evaluation and Command Center UI benchmarks will be added in Phases 08–09.
+- **Phase 08 Incident Command Center & Platform Observability:** Production Vite build transformed `2,076` modules in `4.09s` (`796,704` B raw / `226.90 kB` measured gzip chunks); Vitest `4/4` test blocks passed (`679ms` test exec); `110` HTTP probes across 11 endpoints returned `0` errors (`p50 = 1.76–6.76 ms` DB-backed routes, `p50 = 1917.4–2632.2 ms` external observability probes when Prom/Loki/Tempo are stopped); `6/6` RBAC probes enforced 401/403 separation (`256.48 -> 267.63 MB` RSS); full backend regression suite passed `57/58` Pytest checks (`91.75s` incl. live Postgres 16, NATS, Ollama `llama3.2:3b`), Ruff `0` (`215` files), MyPy `0` (`193` source files).
+- Full end-to-end multi-dataset benchmark evaluation and final portfolio reporting will be added in Phase 09.

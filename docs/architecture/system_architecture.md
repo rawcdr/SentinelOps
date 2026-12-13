@@ -74,6 +74,7 @@ flowchart TB
 | Recovery Verification | `backend/app/recovery/`, `services/recovery_verifier/` | Independent multi-signal recovery evaluation (`HealthCheckRunner`, `MetricRecoveryChecker`, `LogRecoveryChecker`, `TraceRecoveryChecker`, `SLORecoveryChecker`), baseline/window management, deterministic `RecoveryDecisionEngine`, Phase 04 lifecycle `RESOLVED` integration, NATS `recovery.events` publisher with reconnect/circuit-breaker hardening, server-side RBAC `/api/v1/recovery/*` API, and Alembic `0004_phase07_recovery` |
 | Telemetry Simulator | `simulator/` | Reproducible fault scenarios and synthetic telemetry replay |
 | Benchmark Evaluation | `evaluation/` | Offline/online evaluation runners across RCAEval, AIOpsArena, AIOps2020, Loghub |
+| Command Center & Observability API | `frontend/`, `backend/app/api/routes/observability.py` | React 19 + TypeScript + Vite dashboard (Overview, Incidents, Investigations, Remediations, Recovery, Topology, Telemetry, Platform Health) + read-only `/api/v1/auth/me`, `/api/v1/platform/health`, and `/api/v1/telemetry/*` probes |
 
 ## 3. Data Flow & Control Boundaries
 
@@ -81,7 +82,8 @@ flowchart TB
 2. **Deterministic Detection:** Consumers evaluate rules, statistical baselines, and ML models independently of Ollama. Duplicate events map to existing open incidents via correlation keys.
 3. **Checkpointable Agent Investigation:** When an incident opens, the LangGraph orchestrator runs specialized analysts using read-only typed tools over PostgreSQL and observability stores, sharing a single local `Ollama` (`llama3.2:3b`) runtime. All external logs/telemetry are treated as untrusted data, never instructions.
 4. **Controlled Remediation:** Proposed plans pass through the Policy Gateway (allowlist check, target check, dry-run, human approval for sensitive actions) before execution.
-5. **Independent Verification:** After remediation, the Recovery Verifier evaluates deterministic error-rate, latency, resource, and health probes over an observation window and emits one of `RECOVERED`, `PARTIALLY_RECOVERED`, `RECOVERY_FAILED`, or `REQUIRES_HUMAN_INTERVENTION`.
+5. **Independent Verification:** After remediation, the Recovery Verifier evaluates deterministic error-rate, latency, resource, and health probes over an observation window and emits one of `RECOVERED`, `PARTIALLY_RECOVERED`, `NOT_RECOVERED`, `INCONCLUSIVE`, `VERIFICATION_FAILED`, or `TIMED_OUT`.
+6. **Command Center UI:** The React frontend queries authenticated backend APIs, resolves operator permissions strictly server-side via `/api/v1/auth/me` using in-memory credentials (never trusting or sending `X-Actor-Role`), visually separates observed evidence from `HYPOTHESIS ONLY` AI outputs, and keeps remediation execution distinct from independent recovery decisions.
 
 ## 4. Storage Responsibilities
 

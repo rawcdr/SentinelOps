@@ -21,6 +21,7 @@ from app.investigations.schemas import (
     InvestigationReport,
     RCAAnalysisOutput,
     SpecialistFinding,
+    SpecialistLLMFinding,
     TriagePlanOutput,
 )
 from app.investigations.state import InvestigationState
@@ -51,12 +52,74 @@ TRACER = trace.get_tracer("sentinelops.investigations")
 TModel = TypeVar("TModel", bound=BaseModel)
 
 
+def _compact_evidence_items(items: list[dict[str, Any]], *, max_items: int = 12) -> list[dict[str, Any]]:
+    """Retain essential reasoning fields while trimming redundant raw telemetry bloat."""
+    compacted: list[dict[str, Any]] = []
+    for it in items[:max_items]:
+        sp = it.get("structured_payload") or {}
+        compact_sp = {
+            k: sp[k]
+            for k in ("anomaly_type", "metric_name", "observed_value", "threshold", "duration_ms", "message")
+            if k in sp and sp[k] is not None
+        }
+        compacted.append(
+            {
+                "evidence_id": it.get("evidence_id"),
+                "evidence_type": it.get("evidence_type"),
+                "service_name": it.get("service_name"),
+                "timestamp": it.get("timestamp"),
+                "summary": str(it.get("summary", ""))[:240],
+                **({"structured_payload": compact_sp} if compact_sp else {}),
+            }
+        )
+    return compacted
+
+
+def _compact_specialist_for_rca(finding: dict[str, Any]) -> dict[str, Any]:
+    """Strip non-reasoning runtime metadata (tool_calls, fallback_used) before RCA synthesis."""
+    if not finding:
+        return {}
+    return {
+        "agent_name": finding.get("agent_name"),
+        "summary": str(finding.get("summary", ""))[:260],
+        "observations": list(finding.get("observations", []))[:5],
+        "anomalies_detected": list(finding.get("anomalies_detected", []))[:6],
+        "suspected_services": list(finding.get("suspected_services", []))[:6],
+        "evidence_ids": list(finding.get("evidence_ids", []))[:12],
+        "temporal_sequence": list(finding.get("temporal_sequence", []))[:6],
+        "confidence_heuristic": finding.get("confidence_heuristic", 0.0),
+    }
+
+
+def _compact_dependencies(deps_res: dict[str, Any]) -> dict[str, Any]:
+    """Keep only upstream/downstream service edge topology for concise RCA reasoning."""
+    if not deps_res:
+        return {}
+    return {
+        "upstream": [
+            {"source": e.get("source"), "target": e.get("target"), "type": e.get("dependency_type")}
+            for e in deps_res.get("upstream", [])[:8]
+        ],
+        "downstream": [
+            {"source": e.get("source"), "target": e.get("target"), "type": e.get("dependency_type")}
+            for e in deps_res.get("downstream", [])[:8]
+        ],
+    }
+
+
 class InvestigationAgents:
     """Collection of stateful LangGraph agent node implementations sharing one LLM client."""
 
-    def __init__(self, *, tools: InvestigationToolBelt, llm: InvestigationLLMProtocol) -> None:
+    def __init__(
+        self,
+        *,
+        tools: InvestigationToolBelt,
+        llm: InvestigationLLMProtocol,
+        ollama_timeout_s: float = 30.0,
+    ) -> None:
         self.tools = tools
         self.llm = llm
+        self.ollama_timeout_s = ollama_timeout_s
 
     def _run_llm_with_retry(
         self,
@@ -71,10 +134,11 @@ class InvestigationAgents:
         max_retries: int,
         timeout_s: float,
     ) -> tuple[TModel | None, dict[str, Any], str | None]:
-        """Run bounded retries on an LLM agent call cleanly capturing telemetry."""
+        """Run bounded retries on an LLM agent call with concise validation feedback on retries."""
         started_at = datetime.now(UTC)
         t0 = time.perf_counter()
         last_err: str | None = None
+        last_feedback: str | None = None
         last_res: LLMCallResult | None = None
         attempts = 0
         tool_lat = round(sum(float(tc.get("duration_ms", 0.0)) for tc in tool_calls), 3)
@@ -91,6 +155,7 @@ class InvestigationAgents:
                         user_payload=payload,
                         output_schema=output_schema,
                         timeout_s=timeout_s,
+                        retry_feedback=last_feedback if attempt > 0 else None,
                     )
                     MODEL_LATENCY_SECONDS.labels(model=last_res.model_used).observe(last_res.latency_ms / 1000.0)
                     if last_res.input_tokens is not None:
@@ -105,6 +170,8 @@ class InvestigationAgents:
                     break
                 except (OllamaUnavailableError, AgentTimeoutError, MalformedLLMResponseError) as exc:
                     last_err = f"{type(exc).__name__}: {exc}"
+                    if isinstance(exc, MalformedLLMResponseError):
+                        last_feedback = exc.validation_feedback or str(exc)[:300]
                     reason_tag = type(exc).__name__
                     AGENT_FAILURES_TOTAL.labels(agent_name=agent_name, reason=reason_tag).inc()
                     if attempt >= max_retries:
@@ -236,8 +303,15 @@ class InvestigationAgents:
         """Perform initial incident triage and determine priorities."""
         if state.get("investigation_status") == "FAILED":
             return {}
+        inc_ctx = state.get("incident_context", {})
+        compact_ctx = {
+            "incident_id": inc_ctx.get("incident_id", state["incident_id"]),
+            "title": str(inc_ctx.get("title", ""))[:180],
+            "primary_service": inc_ctx.get("primary_service"),
+            "timeline": [f"{ev.get('timestamp')}: {ev.get('event_type')}" for ev in inc_ctx.get("timeline", [])[:3]],
+        }
         payload = {
-            "incident_context": state.get("incident_context", {}),
+            "incident_context": compact_ctx,
             "incident_severity": state.get("incident_severity"),
             "affected_services": state.get("affected_services", []),
             "evidence_count": len(state.get("available_evidence", [])),
@@ -248,15 +322,15 @@ class InvestigationAgents:
             agent_name="triage_agent",
             investigation_id=state["investigation_id"],
             system_prompt=(
-                "You are the SentinelOps Triage Agent. Review the incident severity, affected services, "
-                "timeline, and available evidence modalities to output a concise investigation plan."
+                "You are the SentinelOps Triage Agent. Review severity, affected services, and available evidence "
+                "modalities to output a concise (<40 word summary) investigation plan."
             ),
             payload=payload,
             output_schema=TriagePlanOutput,
             tool_calls=[],
             cited_evidence_ids=[],
             max_retries=int(state.get("max_retries", 2)),
-            timeout_s=30.0,
+            timeout_s=self.ollama_timeout_s,
         )
         if err or parsed is None:
             return {
@@ -315,23 +389,55 @@ class InvestigationAgents:
 
         items = list(ev_res.get("items", []))
         ev_ids = [str(it["evidence_id"]) for it in items if it.get("evidence_id")]
+        if not items:
+            now_iso = datetime.now(UTC).isoformat()
+            tool_lat = round(sum(float(tc.get("duration_ms", 0.0)) for tc in tool_calls), 3)
+            skipped_finding = SpecialistFinding(
+                agent_name=agent_name,
+                summary=f"{agent_name} skipped: no {tool_name} evidence returned.",
+                evidence_ids=[],
+                missing_information=[f"No {tool_name} evidence found for incident."],
+                confidence_heuristic=0.0,
+                tool_calls=tool_calls,
+                fallback_used=False,
+            ).model_dump()
+            skipped_hist = {
+                "id": str(uuid.uuid4()),
+                "agent_name": agent_name,
+                "started_at": now_iso,
+                "ended_at": now_iso,
+                "duration_ms": tool_lat,
+                "model_used": "deterministic_no_evidence",
+                "input_tokens": None,
+                "output_tokens": None,
+                "tool_calls": tool_calls,
+                "tool_latency_ms": tool_lat,
+                "retry_count": 0,
+                "status": "SKIPPED_NO_EVIDENCE",
+                "error_details": None,
+                "evidence_ids": [],
+            }
+            return {"finding": skipped_finding, "cache": cache, "error": None}, [skipped_hist], []
+
+        plan = state.get("investigation_plan", {})
         payload = {
             "incident_id": inc_id,
+            "agent_name": agent_name,
             "affected_services": svcs,
-            "investigation_plan": state.get("investigation_plan", {}),
-            "evidence_items": items,
-            "service_dependencies": deps_info,
+            "investigation_priorities": list(plan.get("priorities", []))[:4],
+            "evidence_items": _compact_evidence_items(items),
+            "service_dependencies": _compact_dependencies(deps_info),
         }
         parsed, hist, err = self._run_llm_with_retry(
             agent_name=agent_name,
             investigation_id=state["investigation_id"],
             system_prompt=system_prompt,
             payload=payload,
-            output_schema=SpecialistFinding,
+            output_schema=SpecialistLLMFinding,
             tool_calls=tool_calls,
             cited_evidence_ids=ev_ids,
             max_retries=int(state.get("max_retries", 2)),
-            timeout_s=30.0,
+            timeout_s=self.ollama_timeout_s,
         )
         if err or parsed is None:
             fallback = SpecialistFinding(
@@ -345,13 +451,17 @@ class InvestigationAgents:
             ).model_dump()
             return {"finding": fallback, "cache": cache, "error": err}, [hist], ev_ids
 
-        # Ground specialist evidence_ids strictly against returned tool evidence_ids
+        # Ground specialist evidence_ids strictly against returned tool evidence_ids & inject deterministic metadata
         returned_set = set(ev_ids)
         grounded = [e for e in parsed.evidence_ids if e in returned_set] or ev_ids
-        parsed_dict = parsed.model_dump()
-        parsed_dict["evidence_ids"] = grounded
-        parsed_dict["tool_calls"] = tool_calls
-        return {"finding": parsed_dict, "cache": cache, "error": None}, [hist], ev_ids
+        domain_finding = SpecialistFinding.from_llm_finding(
+            parsed,
+            agent_name=agent_name,
+            tool_calls=tool_calls,
+            fallback_used=False,
+            grounded_evidence_ids=grounded,
+        )
+        return {"finding": domain_finding.model_dump(), "cache": cache, "error": None}, [hist], ev_ids
 
     def metrics_agent(self, state: InvestigationState) -> dict[str, Any]:
         """Analyze metric anomalies and service saturation patterns."""
@@ -438,20 +548,20 @@ class InvestigationAgents:
         """Aggregate specialist outputs deterministically before Root Cause Analysis."""
         if state.get("investigation_status") == "FAILED":
             return {}
-        errors = [
-            f.get("fallback_used", False)
-            for f in (
-                state.get("metrics_findings", {}),
-                state.get("log_findings", {}),
-                state.get("trace_findings", {}),
-            )
-            if f
-        ]
-        # If ALL specialists failed due to Ollama outage/timeout, fail gracefully preserving tool evidence
-        if errors and all(errors):
+        specialist_names = {"metrics_agent", "log_agent", "trace_agent"}
+        latest_statuses: dict[str, str] = {}
+        for entry in state.get("agent_execution_history", []):
+            name = str(entry.get("agent_name", ""))
+            if name in specialist_names:
+                latest_statuses[name] = str(entry.get("status", ""))
+        failed_count = sum(1 for st in latest_statuses.values() if st == "FAILED")
+        success_count = sum(1 for st in latest_statuses.values() if st == "SUCCESS")
+        # Fail only when at least one specialist failed LLM execution and zero active specialists succeeded
+        if failed_count > 0 and success_count == 0:
             return {
                 "investigation_status": "FAILED",
-                "error_details": state.get("error_details") or "All specialist agents failed during LLM execution",
+                "error_details": state.get("error_details")
+                or "All active specialist agents failed during LLM execution",
             }
         return {"investigation_status": "RUNNING"}
 
@@ -492,13 +602,13 @@ class InvestigationAgents:
             "primary_service": inc_ctx.get("primary_service", "unknown"),
             "affected_services": state.get("affected_services", []),
             "downstream_suspected_service": downstream_suspected,
-            "service_dependencies": deps_res,
-            "metrics_findings": m_find,
-            "log_findings": l_find,
-            "trace_findings": t_find,
-            "historical_comparisons": state.get("historical_comparisons", []),
+            "service_dependencies": _compact_dependencies(deps_res),
+            "metrics_findings": _compact_specialist_for_rca(m_find),
+            "log_findings": _compact_specialist_for_rca(l_find),
+            "trace_findings": _compact_specialist_for_rca(t_find),
+            "historical_comparisons": list(state.get("historical_comparisons", []))[:3],
             "valid_evidence_ids": sorted(valid_ids),
-            "observed_anomalies": observed_anomalies,
+            "observed_anomalies": observed_anomalies[:8],
             "timeline_highlights": timeline_hl,
             "contradicting_evidence": state.get("contradicting_evidence", []),
         }
@@ -515,7 +625,7 @@ class InvestigationAgents:
             tool_calls=[],
             cited_evidence_ids=sorted(valid_ids),
             max_retries=int(state.get("max_retries", 2)),
-            timeout_s=30.0,
+            timeout_s=self.ollama_timeout_s,
         )
         if err or parsed is None:
             return {
@@ -591,7 +701,7 @@ class InvestigationAgents:
             tool_calls=[],
             cited_evidence_ids=verified_cited,
             max_retries=int(state.get("max_retries", 2)),
-            timeout_s=30.0,
+            timeout_s=self.ollama_timeout_s,
         )
         if err or parsed is None:
             fallback_v = CriticVerdict(

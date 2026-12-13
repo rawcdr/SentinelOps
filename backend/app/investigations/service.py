@@ -80,9 +80,11 @@ class InvestigationService:
         self.llm: InvestigationLLMProtocol = llm or SharedOllamaClient(
             base_url=settings.ollama_base_url,
             model_name=settings.ollama_model,
+            default_timeout_s=settings.ollama_timeout_s,
+            num_predict=settings.ollama_num_predict,
         )
         self.checkpointer = SqlAlchemyCheckpointSaver(incident_service.session_factory)
-        self.agents = InvestigationAgents(tools=self.tools, llm=self.llm)
+        self.agents = InvestigationAgents(tools=self.tools, llm=self.llm, ollama_timeout_s=settings.ollama_timeout_s)
         self.graph = build_investigation_graph(self.agents, checkpointer=self.checkpointer)
         self._tasks: dict[str, asyncio.Task[InvestigationDetail]] = {}
         self._cancelled: set[str] = set()
@@ -98,7 +100,7 @@ class InvestigationService:
     def set_llm(self, llm: InvestigationLLMProtocol) -> None:
         """Swap LLM backend cleanly (primarily for testing recovery/mocks) and rebuild graph."""
         self.llm = llm
-        self.agents = InvestigationAgents(tools=self.tools, llm=llm)
+        self.agents = InvestigationAgents(tools=self.tools, llm=llm, ollama_timeout_s=self.settings.ollama_timeout_s)
         self.graph = build_investigation_graph(self.agents, checkpointer=self.checkpointer)
 
     def start_investigation_record(self, req: InvestigationCreateRequest) -> InvestigationSummary:

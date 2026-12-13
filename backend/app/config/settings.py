@@ -98,6 +98,7 @@ class Settings(BaseSettings):
 
     # Phase 05: Multi-Agent Investigation & RCA (LangGraph + Shared Ollama)
     ollama_timeout_s: float = Field(default=30.0, gt=0.5, le=300.0)
+    ollama_num_predict: int = Field(default=640, ge=128, le=4096)
     investigation_max_retries: int = Field(default=2, ge=0, le=5)
     investigation_max_critic_loops: int = Field(default=1, ge=0, le=3)
     investigation_max_tool_results: int = Field(default=50, ge=5, le=200)

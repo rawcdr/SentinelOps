@@ -1,0 +1,26 @@
+{
+  "framework_package": "backend/app/evaluation",
+  "seed": 42,
+  "llm_model": "ollama/llama3.2:3b (Q4_K_M, JSON schema constrained)",
+  "suites": [
+    "datasets",
+    "detection",
+    "correlation",
+    "investigation",
+    "remediation",
+    "recovery",
+    "e2e",
+    "failure_injection",
+    "performance",
+    "full"
+  ],
+  "historical_datasets": {
+    "loghub_hdfs": "GRANULARITY_MISMATCH -> Evaluated at grouped block_id sequence level",
+    "loghub_openstack": "GRANULARITY_MISMATCH -> Evaluated at grouped vm_uuid instance level (exploratory positives=4)",
+    "loghub_bgl": "REQUIRES_ALIGNMENT -> Multi-decile evaluation (deciles 0,2,4,6,8) with FAILURE->ERROR & benign FATAL suppression",
+    "rcaeval_re2": "READY_FOR_EVALUATION -> Metric-level and service-window evaluation across 270 cases (re2ob/re2ss/re2tt)",
+    "aiops_challenge_2020": "REQUIRES_ALIGNMENT -> UTC+8 (CST) to UTC normalized faults (non-commercial license only)",
+    "aiopsarena": "REQUIRES_ALIGNMENT -> All 109 metric CSVs processed with cumulative counter rate conversion",
+    "google_cluster_trace": "NOT_APPLICABLE -> Local .proto schemas and notebooks only"
+  }
+}

@@ -1,0 +1,9 @@
+dataset,evaluation_unit,baseline_detector,baseline_f1,best_detector,best_alignment_status,best_precision,best_recall,best_f1,best_balanced_accuracy,best_fpr,best_roc_auc,best_pr_auc,best_mttd_seconds,sample_count,positive_count,sample_sufficiency
+loghub_hdfs,block_id_sequence,Baseline_LogPattern+Rule_BlockAgg,0.0,SequenceAnomalyDetector(IsolationForest),ALGORITHMIC_IMPROVEMENT,0.4416,0.5312,0.4823,0.7539,0.0234,0.7979,0.3002,54.529,1898,64,VALID
+loghub_openstack,vm_uuid_sequence,Baseline_LogPattern_VMAgg,0.0,SequenceAnomalyDetector(Statistical_MAD),ALGORITHMIC_IMPROVEMENT,0.0099,0.5,0.0194,0.4819,0.5361,0.4743,0.0105,NOT_APPLICABLE,756,8,INSUFFICIENT_SAMPLE_EXPLORATORY
+loghub_bgl,log_line_5_deciles_pooled,Baseline_LogPattern_Untouched,0.9598,LogPattern_SuppressedNormalFATAL,ALGORITHMIC_IMPROVEMENT,0.9738,0.997,0.9853,0.9951,0.0068,0.9962,0.9812,NOT_APPLICABLE,5000,1005,VALID
+rcaeval_re2,metric_sample_target_service,RuleEngine_Static,0.0175,RollingZScore,READY_FOR_EVALUATION,0.5969,0.9619,0.7367,0.6543,0.6532,0.8734,0.891,0.0,12993,6514,VALID
+rcaeval_re2_service,case_service_fault_window,ServiceAgg_RuleEngine,0.2323,ServiceAgg_NormalizedRobust,ALGORITHMIC_IMPROVEMENT,0.1429,0.8889,0.2462,0.5605,0.768,0.7911,0.5542,NOT_APPLICABLE,143,18,VALID
+aiops_challenge_2020,fault_kpi_window_sample,Before_Unaligned_CST_Timestamps,0.0,RuleEngine_Static,ALIGNMENT_CORRECTED,0.3846,0.1316,0.1961,0.5158,0.1,0.5158,0.3303,54.0,118,38,VALID
+aiopsarena,scenario_fault_kpi_rate,Before_FirstMemberOnly_RawGauge,0.0,NormalizedRobust_CounterRate,ALGORITHMIC_IMPROVEMENT,0.2979,0.1438,0.194,0.5123,0.1191,0.5233,0.3106,43.709,133256,34647,VALID
+aiopsarena_service,scenario_fault_service,ServiceAgg_NormalizedRobust_CounterRate,0.6014,ServiceAgg_NormalizedRobust_CounterRate,ALGORITHMIC_IMPROVEMENT,0.4343,0.9773,0.6014,0.6102,0.7568,0.9678,0.9626,NOT_APPLICABLE,118,44,VALID

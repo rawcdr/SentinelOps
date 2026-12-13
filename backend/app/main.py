@@ -12,6 +12,7 @@ from app.core.logging import configure_logging
 from app.detection.services.detection_service import DetectionService
 from app.incidents.incident_service import IncidentService
 from app.investigations.service import InvestigationService
+from app.remediation.service import RemediationService
 from app.telemetry.services.telemetry_service import TelemetryService
 
 
@@ -50,6 +51,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     incident_service = IncidentService(resolved_settings)
     application.state.incident_service = incident_service
     application.state.investigation_service = InvestigationService(
+        resolved_settings,
+        incident_service=incident_service,
+    )
+    application.state.remediation_service = RemediationService(
         resolved_settings,
         incident_service=incident_service,
     )

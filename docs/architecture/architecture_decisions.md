@@ -1,7 +1,7 @@
-# Architecture Decision Records (Phase 00)
+# Architecture Decision Records
 
 ## ADR-001: Modular Monolith Before Microservices
-- **Decision:** Build SentinelOps initially as a modular monolith (`backend/app/` + cohesive Python domain packages `services/`, `agents/`, `workflows/`, `detection/`) rather than independently deployed microservices.
+- **Decision:** Build SentinelOps initially as a modular monolith (`backend/app/` with cohesive domain modules `data/`, `telemetry/`, `detection/`, `incidents/`, `investigations/`, `remediation/`, `recovery/`, `evaluation/`) rather than independently deployed microservices.
 - **Rationale:** On a 16 GB RAM Windows development machine, running a single FastAPI process avoids multi-container memory overhead, cross-service debugging friction, and premature network serialization while preserving clear package boundaries for future extraction if required.
 
 ## ADR-002: LangGraph Over CrewAI for Agent Orchestration
@@ -22,8 +22,8 @@
 
 ## ADR-006: PostgreSQL as Primary System of Record
 - **Decision:** Use PostgreSQL 16 (`core` profile) for incidents, evidence, service registry, audit logs, and workflow checkpoints; defer Redis and Qdrant until justified.
-- **Rationale:** PostgreSQL provides ACID transactions, JSONB support for heterogeneous evidence payloads, and relational audit integrity without adding extra memory-resident stores in Phase 00.
+- **Rationale:** PostgreSQL provides ACID transactions, JSONB support for heterogeneous evidence payloads, and relational audit integrity without adding extra memory-resident stores initially.
 
 ## ADR-007: OpenTelemetry Standard & Profiled Observability Stack
 - **Decision:** Standardize telemetry instrumentation on OpenTelemetry (`OTel Collector` -> `Prometheus`, `Loki`, `Tempo`, `Grafana`) grouped under Docker Compose profiles (`core`, `messaging`, `observability`, `full`).
-- **Rationale:** OpenTelemetry decouples telemetry generation (including `OpenTelemetry Demo`) from backend storage, while Compose profiles prevent exhausting host RAM when working on non-observability phases.
+- **Rationale:** OpenTelemetry decouples telemetry generation (including `OpenTelemetry Demo`) from backend storage, while Compose profiles prevent exhausting host RAM during focused component development.

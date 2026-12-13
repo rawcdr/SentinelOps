@@ -18,6 +18,6 @@ flowchart LR
 ```
 
 ## 3. Core Components
-- **External Protocol DTOs (`backend/app/telemetry/schemas/`):** `LogIngestBatchRequest`, `MetricIngestBatchRequest`, `TraceIngestBatchRequest`, and OTLP/HTTP JSON parsers (`otlp_dto.py`) remain cleanly separated from Phase 01 canonical domain models.
+- **External Protocol DTOs (`backend/app/telemetry/schemas/`):** `LogIngestBatchRequest`, `MetricIngestBatchRequest`, `TraceIngestBatchRequest`, and OTLP/HTTP JSON parsers (`otlp_dto.py`) remain cleanly separated from canonical domain models (`backend/app/data/schemas/`).
 - **Deterministic Enrichment (`backend/app/telemetry/enrichment/`):** Adds `ingested_at`, `source_type`, `schema_version`, `environment`, `correlation_id`, and `replay_run_id` while preserving raw timestamps, trace IDs, and messages.
 - **Unified Pipeline (`backend/app/telemetry/ingestion/pipeline.py`):** Applies bounded deduplication (`BoundedIdempotencyStore`), routes malformed records to `telemetry.ingestion.errors`, and updates low-cardinality Prometheus counters/histograms.

@@ -1,4 +1,4 @@
-# SentinelOps Data Flow (Phase 01)
+# SentinelOps Data Flow
 
 ## Source-to-Normalized Data Flow
 

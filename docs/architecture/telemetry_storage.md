@@ -7,4 +7,4 @@
 | **Grafana Loki** | Structured application & OTLP logs | Local filesystem TSDB, `512 MiB` RAM cap | Not a relational incident store |
 | **Grafana Tempo** | Distributed spans & service-to-service traces | Local trace blocks + WAL, `512 MiB` RAM cap | Not a metric aggregator |
 | **PostgreSQL 16** | Application metadata, service registry, future incidents & audit trails | `512 MiB` RAM cap (`core` profile) | Never dump raw high-volume telemetry streams |
-| **Local Parquet / JSONL** | Phase 01 normalized historical dataset artifacts (`data/processed/`) | Bounded sample or on-demand exports | Never duplicate raw `peripherals/` blobs |
+| **Local Parquet / JSONL** | Normalized historical dataset artifacts (`data/processed/`) | Bounded sample or on-demand exports | Never duplicate raw `peripherals/` blobs |

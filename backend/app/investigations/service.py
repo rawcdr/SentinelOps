@@ -1,8 +1,10 @@
 """Investigation Service orchestrating LangGraph runs, checkpoints, and observability."""
 
 import asyncio
+import threading
 import time
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,6 +18,7 @@ from app.config.settings import Settings
 from app.database.base import Base
 from app.database.session import transaction_scope
 from app.incidents.incident_service import IncidentService
+from app.incidents.models import IncidentRecord
 from app.incidents.repository import IncidentNotFoundError
 from app.investigations.agents import InvestigationAgents
 from app.investigations.checkpointer import SqlAlchemyCheckpointSaver, sanitize_checkpoint_state
@@ -88,6 +91,12 @@ class InvestigationService:
         self.graph = build_investigation_graph(self.agents, checkpointer=self.checkpointer)
         self._tasks: dict[str, asyncio.Task[InvestigationDetail]] = {}
         self._cancelled: set[str] = set()
+        self._incident_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+        self._incident_locks_guard = threading.Lock()
+
+    def _get_incident_lock(self, incident_id: str) -> threading.Lock:
+        with self._incident_locks_guard:
+            return self._incident_locks[incident_id]
 
     def _clear_task(self, inv_id: str) -> None:
         self._tasks.pop(inv_id, None)
@@ -111,7 +120,12 @@ class InvestigationService:
         except IncidentNotFoundError:
             raise
 
-        with transaction_scope(self.incident_service.session_factory) as session:
+        with (
+            self._get_incident_lock(detail.id),
+            transaction_scope(self.incident_service.session_factory) as session,
+        ):
+            # Acquire row lock on incident record in PostgreSQL to eliminate multi-process TOCTOU races
+            session.scalar(select(IncidentRecord.id).where(IncidentRecord.id == detail.id).with_for_update())
             if not req.allow_duplicate:
                 active = session.scalar(
                     select(InvestigationRecord).where(

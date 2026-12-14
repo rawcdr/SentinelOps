@@ -91,6 +91,7 @@ All categories are evaluated independently using leakage-free grouped splits (`s
 | Remediation Governance & Server RBAC Security | `18 / 18` passed | `100%` unsafe & unauthorized action rejection (`approver` ≠ `executor`) |
 | Independent Recovery Verification (`SRE-R01`..`SRE-R10`) | `10 / 10` passed | `100%` decision accuracy, `0.0` false recovery rate |
 | End-to-End Workflows & Failure Injection | `12 / 12` & `8 / 8` | All fault injections & audit trails verified cleanly |
+| Production Load, Concurrency & Fault Validation | `5,024 ev/s` (`0` drop), `7/7` CONC, `10/10` FINJ | `CONC-03`/`CONC-05` races fixed; `6/6` app test SLOs (`17.0 ms` API p95); `0` safety violations |
 | Command Center Dashboard (`Vitest` + Playwright + Vite) | `4 / 4` tests, `9 / 9` routes | `0` console/RBAC errors, `226.9 kB` gzip bundle |
 
 ---

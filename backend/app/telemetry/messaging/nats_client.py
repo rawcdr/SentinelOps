@@ -61,6 +61,7 @@ class NatsJetStreamManager:
             self._nc = await nats.connect(
                 servers=[self.nats_url],
                 connect_timeout=self.connect_timeout_s,
+                reconnect_time_wait=min(self.connect_timeout_s, 0.5),
                 max_reconnect_attempts=2,
                 allow_reconnect=True,
             )

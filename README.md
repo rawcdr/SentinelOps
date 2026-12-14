@@ -96,15 +96,16 @@ All categories are evaluated independently using leakage-free grouped splits (`s
 | Command Center Dashboard (`Vitest` + Playwright + Vite) | `4 / 4` tests, `9 / 9` routes | `0` console/RBAC errors, `226.9 kB` gzip bundle |
 | Static & Backend Regression Quality Gates | `Ruff` + `MyPy` + `Pytest` | `233` formatted, `213` typed (`0` errors); `68` passed, `10` Docker-gated skipped |
 
-### 4. Production Readiness Verdict
+### 4. Production Readiness & Future Work
 
-- **Roadmap & Staging Readiness — Complete:** Ingestion sustains `5,024 ev/s` (`0` drops), deterministic detection hits `13,460+ ev/s` (`0.27 ms` p95/event), concurrency passes `7/7`, fault injection passes `10/10`, and safety invariants hold at `0` violations across `6/6` application test SLOs.
-- **Before Unattended Live Cluster Production (5 Required Upgrades):**
-  1. Replace `SimulatedInfrastructureAdapter` with real Kubernetes / cloud remediation adapters behind canary rollouts.
-  2. Replace static dev `REMEDIATION_AUTH_TOKENS` with OIDC/JWT + RBAC identity provider integration.
-  3. Run the `10` skipped Docker Compose integration tests (`PostgreSQL 16`, `NATS JetStream`, `Prometheus/Loki/Tempo/OTel`) and multi-hour soak tests in Linux/CI.
-  4. Migrate `incidents.incident_number` allocation from in-process lock/retry to a native PostgreSQL `SEQUENCE` for multi-pod horizontal scaling.
-  5. Tune conservative historical detection thresholds (`AIOps Challenge 2020` `0.105` recall, `HDFS` `0.482` F1) on live staging service baselines, and account for `~31–32s` concurrent single-GPU `llama3.2:3b` tail latency via async queues.
+- **Current Status — Ready as V1 Reference & Staging Platform:** Ingestion sustains `5,024 ev/s` (`0` drops), deterministic detection hits `13,460+ ev/s` (`0.27 ms` p95/event), concurrency passes `7/7`, fault injection passes `10/10`, and safety invariants hold at `0` violations across `6/6` application test SLOs.
+
+**Future Work:**
+- **Real Infrastructure Adapters:** Swap `SimulatedInfrastructureAdapter` for guarded Kubernetes / AWS SDK adapters with canary rollback hooks.
+- **Enterprise Auth & Multi-Pod Scaling:** Replace static dev `REMEDIATION_AUTH_TOKENS` with OIDC/JWT RBAC and move `incident_number` allocation to a native PostgreSQL `SEQUENCE`.
+- **Full Stack CI & Soak Runs:** Execute the `10` Docker-gated integration suites (`PostgreSQL`, `NATS JetStream`, `Prometheus/Loki/Tempo/OTel`) and multi-hour load soaks in Linux CI.
+- **Historical Incident RAG (`Qdrant`):** Index past postmortems and resolved incident timelines for retrieval-augmented hypothesis grounding alongside live telemetry.
+- **Model & Threshold Scaling:** Run multi-worker async Ollama/vLLM inference queues (reducing concurrent `~31–32s` single-GPU waits) and tune detection thresholds per live staging service baseline.
 
 ---
 

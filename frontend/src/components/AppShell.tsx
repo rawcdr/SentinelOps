@@ -8,6 +8,7 @@ import {
   HeartPulse,
   LayoutDashboard,
   Network,
+  Shield,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -45,15 +46,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="layout">
-      <aside className="sidebar" aria-label="Primary Navigation">
-        <div>
-          <p className="brand-eyebrow">SentinelOps</p>
-          <p className="brand-title">Incident Command</p>
-          <p className="brand-sub">Autonomous SRE Control Plane</p>
+    <div className="layout-bento">
+      <header className="topbar-bento" aria-label="Primary Navigation">
+        <div className="brand-row">
+          <div className="brand-pill-icon" aria-hidden="true">
+            <Shield size={18} />
+          </div>
+          <div>
+            <p className="brand-title">SentinelOps</p>
+            <p className="brand-sub">Autonomous SRE Control Plane</p>
+          </div>
         </div>
 
-        <nav className="nav-list">
+        <nav className="nav-bento">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -61,33 +66,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               end={to === "/"}
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
             >
-              <Icon size={16} />
+              <Icon size={15} />
               <span>{label}</span>
             </NavLink>
           ))}
         </nav>
 
-        <div className="divider" />
-        <div className="small muted">
-          <div>Security Boundary</div>
-          <div style={{ marginTop: "0.25rem" }}>
-            Server RBAC authoritative. Client roles never trusted. Execution != Recovery.
-          </div>
-        </div>
-      </aside>
-
-      <div className="main-area">
-        <header className="topbar">
-          <div className="toolbar">
-            <StatusBadge
-              value={healthQuery.data ? `API ${healthQuery.data.status}` : healthQuery.isError ? "UNAVAILABLE" : "PENDING"}
-            />
-            {healthQuery.data && (
-              <span className="small muted">
-                {healthQuery.data.environment} • v{healthQuery.data.version}
-              </span>
-            )}
-          </div>
+        <div className="topbar-controls">
+          <StatusBadge
+            value={healthQuery.data ? `API ${healthQuery.data.status}` : healthQuery.isError ? "UNAVAILABLE" : "PENDING"}
+          />
+          {healthQuery.data && (
+            <span className="small muted">
+              {healthQuery.data.environment} • v{healthQuery.data.version}
+            </span>
+          )}
 
           <form className="auth-bar" onSubmit={(e) => void handleAuthSubmit(e)} aria-label="Operator Session">
             {principal ? (
@@ -122,15 +115,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               </>
             )}
             {authError && (
-              <span className="small" style={{ color: "#f87171" }} role="status">
+              <span className="small" style={{ color: "#ffa1bd" }} role="status">
                 {authError}
               </span>
             )}
           </form>
-        </header>
+        </div>
+      </header>
 
-        <main className="content">{children}</main>
-      </div>
+      <main className="content">{children}</main>
     </div>
   );
 }

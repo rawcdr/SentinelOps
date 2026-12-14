@@ -141,11 +141,11 @@ export function TelemetryPage() {
               <div style={{ width: "100%", height: 240 }}>
                 <ResponsiveContainer>
                   <LineChart data={chartSamples}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="ts" stroke="#94a3b8" fontSize={11} />
-                    <YAxis stroke="#94a3b8" fontSize={11} />
-                    <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #334155" }} />
-                    <Line type="monotone" dataKey="value" stroke="#38bdf8" dot={false} strokeWidth={2} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                    <XAxis dataKey="ts" stroke="#cfd1d6" fontSize={11} />
+                    <YAxis stroke="#cfd1d6" fontSize={11} />
+                    <Tooltip contentStyle={{ background: "#232428", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 12 }} />
+                    <Line type="monotone" dataKey="value" stroke="#ffa1bd" dot={false} strokeWidth={2.4} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

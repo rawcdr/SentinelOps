@@ -114,23 +114,23 @@ export function ServicesPage() {
             <LoadingState />
           ) : depsQuery.data ? (
             <>
-              <svg viewBox="0 0 600 220" width="100%" style={{ background: "#070c17", borderRadius: "0.5rem", border: "1px solid #1e293b" }} aria-label="Service Dependency Topology Graph">
+              <svg viewBox="0 0 600 220" width="100%" style={{ background: "#232428", borderRadius: "0.95rem", border: "1px solid rgba(255,255,255,0.12)" }} aria-label="Service Dependency Topology Graph">
                 {/* Upstream nodes on left */}
                 {depsQuery.data.upstream.map((u, idx) => {
                   const y = 45 + idx * 55;
                   return (
                     <g key={u.id}>
-                      <line x1="165" y1={y + 16} x2="235" y2="110" stroke="#38bdf8" strokeWidth="1.5" />
-                      <rect x="18" y={y} width="147" height="32" rx="6" fill="#0f172a" stroke="#334155" />
-                      <text x="91" y={y + 20} textAnchor="middle" fill="#e2e8f0" fontSize="11">
+                      <line x1="165" y1={y + 16} x2="235" y2="110" stroke="#6ab796" strokeWidth="1.8" />
+                      <rect x="18" y={y} width="147" height="32" rx="10" fill="#444549" stroke="rgba(255,255,255,0.2)" />
+                      <text x="91" y={y + 20} textAnchor="middle" fill="#ffffff" fontSize="11">
                         {u.source_service_name}
                       </text>
                     </g>
                   );
                 })}
                 {/* Center selected service */}
-                <rect x="235" y="90" width="135" height="40" rx="8" fill="#162136" stroke="#38bdf8" strokeWidth="2" />
-                <text x="302" y="114" textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="bold">
+                <rect x="235" y="90" width="135" height="40" rx="12" fill="#ffffff" stroke="#ffa1bd" strokeWidth="2.5" />
+                <text x="302" y="114" textAnchor="middle" fill="#1e1f23" fontSize="12" fontWeight="bold">
                   {depsQuery.data.service.service_name}
                 </text>
                 {/* Downstream nodes on right */}
@@ -138,9 +138,9 @@ export function ServicesPage() {
                   const y = 45 + idx * 55;
                   return (
                     <g key={d.id}>
-                      <line x1="370" y1="110" x2="435" y2={y + 16} stroke="#818cf8" strokeWidth="1.5" />
-                      <rect x="435" y={y} width="147" height="32" rx="6" fill="#0f172a" stroke="#334155" />
-                      <text x="508" y={y + 20} textAnchor="middle" fill="#e2e8f0" fontSize="11">
+                      <line x1="370" y1="110" x2="435" y2={y + 16} stroke="#ffa1bd" strokeWidth="1.8" />
+                      <rect x="435" y={y} width="147" height="32" rx="10" fill="#444549" stroke="rgba(255,255,255,0.2)" />
+                      <text x="508" y={y + 20} textAnchor="middle" fill="#ffffff" fontSize="11">
                         {d.target_service_name}
                       </text>
                     </g>

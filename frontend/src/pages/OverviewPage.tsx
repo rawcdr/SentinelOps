@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { Activity, ArrowUpRight, Bot, Flame, ShieldCheck } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { sentinelApi } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -97,6 +98,42 @@ export function OverviewPage() {
       .map(([bucket, count]) => ({ bucket, count }));
   }, [incidents]);
 
+  const healthRatioPct = useMemo(() => {
+    const comps = platformQuery.data?.components ?? [];
+    if (comps.length === 0) {
+      return null;
+    }
+    const ok = comps.filter((c) => c.status.toLowerCase() === "healthy").length;
+    return Math.round((ok / comps.length) * 100);
+  }, [platformQuery.data]);
+
+  const matrixCells = useMemo(() => {
+    const cells: Array<{ key: string; tone: "mint" | "pink" | "white" | "idle"; title: string }> = [];
+    for (const comp of platformQuery.data?.components ?? []) {
+      const st = comp.status.toLowerCase();
+      cells.push({
+        key: `comp-${comp.component}`,
+        tone: st === "healthy" ? "mint" : st === "degraded" ? "white" : "pink",
+        title: `${comp.component}: ${comp.status}`,
+      });
+    }
+    for (const inc of incidents.slice(0, 21 - Math.min(cells.length, 14))) {
+      cells.push({
+        key: `inc-${inc.id}`,
+        tone: ["RESOLVED", "CLOSED"].includes(inc.status)
+          ? "mint"
+          : ["INVESTIGATING", "MITIGATING", "ACKNOWLEDGED"].includes(inc.status)
+            ? "white"
+            : "pink",
+        title: `${inc.incident_number}: ${inc.status}`,
+      });
+    }
+    while (cells.length < 21) {
+      cells.push({ key: `pad-${cells.length}`, tone: "idle", title: "Awaiting telemetry slot" });
+    }
+    return cells.slice(0, 21);
+  }, [platformQuery.data, incidents]);
+
   const refreshAll = () => {
     void incidentsQuery.refetch();
     void statsQuery.refetch();
@@ -105,12 +142,18 @@ export function OverviewPage() {
     void telemetryQuery.refetch();
   };
 
+  const acceptedEvents = telemetryQuery.data
+    ? String((telemetryQuery.data.ingestion_stats as Record<string, unknown>).accepted_events ?? 0)
+    : "—";
+
   return (
-    <div className="stack" style={{ gap: "1.15rem" }}>
+    <div className="stack" style={{ gap: "1rem" }}>
       <div className="page-header">
         <div>
           <h1 className="page-title">Incident Command Center</h1>
-          <p className="page-subtitle">Real-time operational overview across detection, incidents, AI RCA, remediation &amp; recovery</p>
+          <p className="page-subtitle">
+            Deterministic detection, LangGraph root-cause investigation, policy-gated remediation &amp; verified recovery
+          </p>
         </div>
 
         <div className="toolbar">
@@ -135,174 +178,251 @@ export function OverviewPage() {
 
       <ErrorBanner error={incidentsQuery.error || statsQuery.error} />
 
-      <section className="kpi-grid" aria-label="Operational KPIs">
-        <div className="card">
-          <div className="kpi-label">Active Incidents</div>
-          <div className="kpi-value">{incidentsQuery.isLoading ? "—" : activeCount}</div>
-          <div className="kpi-note">{incidents.length} matched in window</div>
-        </div>
-        <div className="card">
-          <div className="kpi-label">Awaiting Ack</div>
-          <div className="kpi-value">{incidentsQuery.isLoading ? "—" : awaitingAck}</div>
-          <div className="kpi-note">OPEN or REOPENED</div>
-        </div>
-        <div className="card">
-          <div className="kpi-label">Under Investigation</div>
-          <div className="kpi-value">{incidentsQuery.isLoading ? "—" : investigating}</div>
-          <div className="kpi-note">LangGraph triage/analysis</div>
-        </div>
-        <div className="card">
-          <div className="kpi-label">Remediations Awaiting Approval</div>
-          <div className="kpi-value">
-            {!principal ? "Auth Req" : (remediationStatsQuery.data?.by_status?.AWAITING_APPROVAL ?? 0)}
-          </div>
-          <div className="kpi-note">
-            {!principal
-              ? "Sign in with Bearer token"
-              : `${remediationStatsQuery.data?.executions_succeeded ?? 0} executed`}
-          </div>
-        </div>
-        <div className="card">
-          <div className="kpi-label">Recovery Verified</div>
-          <div className="kpi-value">
-            {!principal ? "Auth Req" : (recoveryStatsQuery.data?.by_status?.RECOVERED ?? 0)}
-          </div>
-          <div className="kpi-note">
-            {!principal
-              ? "Sign in with Bearer token"
-              : `${recoveryStatsQuery.data?.total_verifications ?? 0} total runs`}
-          </div>
-        </div>
-        <div className="card">
-          <div className="kpi-label">Registered Services</div>
-          <div className="kpi-value">{servicesQuery.data?.total ?? "—"}</div>
-          <div className="kpi-note">
-            {telemetryQuery.data
-              ? `${String((telemetryQuery.data.ingestion_stats as Record<string, unknown>).accepted_events ?? 0)} events ingested`
-              : "Telemetry stats pending"}
-          </div>
-        </div>
-      </section>
-
-      <section className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Severity Distribution</h2>
-            <span className="small muted">{incidents.length} incidents</span>
-          </div>
-          {incidentsQuery.isLoading ? (
-            <LoadingState />
-          ) : (
-            <div style={{ width: "100%", height: 220 }}>
-              <ResponsiveContainer>
-                <BarChart data={severityChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="severity" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                  <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #334155" }} />
-                  <Bar dataKey="count" fill="#38bdf8" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+      <section className="bento-overview-grid" aria-label="Operational Bento Grid">
+        {/* Left Column: Crisp White Metric + Mint Telemetry + Rose Pink AI Showcase */}
+        <div className="bento-col">
+          <div className="card bento-card-white">
+            <div className="card-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Flame size={18} />
+                <h2 className="card-title">Severity Distribution</h2>
+              </div>
+              <Link to="/incidents" className="bento-circle-btn" aria-label="Inspect Active Incidents">
+                <ArrowUpRight size={16} />
+              </Link>
             </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Incident Trend (UTC Buckets)</h2>
-            <span className="small muted">Real incident timestamps</span>
-          </div>
-          {incidentsQuery.isLoading ? (
-            <LoadingState />
-          ) : trendChartData.length === 0 ? (
-            <EmptyState message="No incidents recorded in the selected time range." />
-          ) : (
-            <div style={{ width: "100%", height: 220 }}>
-              <ResponsiveContainer>
-                <BarChart data={trendChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="bucket" stroke="#94a3b8" fontSize={11} />
-                  <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                  <Tooltip contentStyle={{ background: "#0f172a", border: "1px solid #334155" }} />
-                  <Bar dataKey="count" fill="#818cf8" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "0.55rem", marginBottom: "0.6rem" }}>
+              <span className="kpi-value" style={{ marginTop: 0 }}>
+                {incidentsQuery.isLoading ? "—" : activeCount}
+              </span>
+              <span className="small muted">active ({incidents.length} matched)</span>
             </div>
-          )}
-        </div>
-      </section>
+            {incidentsQuery.isLoading ? (
+              <LoadingState />
+            ) : (
+              <div style={{ width: "100%", height: 155 }}>
+                <ResponsiveContainer>
+                  <BarChart data={severityChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.08)" vertical={false} />
+                    <XAxis dataKey="severity" stroke="#595b62" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#595b62" fontSize={11} allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip
+                      contentStyle={{ background: "#1e1f23", color: "#fff", borderRadius: 12, border: "none" }}
+                    />
+                    <Bar dataKey="count" fill="#ffa1bd" radius={[8, 8, 8, 8]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
 
-      <section className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Recent Incidents</h2>
-            <Link to="/incidents" className="small">
-              View All →
+          <div className="card bento-card-mint">
+            <div className="card-header" style={{ marginBottom: "0.45rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Activity size={18} />
+                <h2 className="card-title">Registered Services</h2>
+              </div>
+              <Link to="/telemetry" className="bento-circle-btn light" aria-label="Inspect Telemetry Stream">
+                <ArrowUpRight size={16} />
+              </Link>
+            </div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "0.55rem" }}>
+              <span className="kpi-value" style={{ marginTop: 0 }}>
+                {servicesQuery.data?.total ?? "—"}
+              </span>
+              <span className="small muted">{acceptedEvents} telemetry events ingested</span>
+            </div>
+          </div>
+
+          <div className="card bento-card-pink stack" style={{ justifyContent: "space-between", flex: 1 }}>
+            <div>
+              <span className="bento-pill-tag">LangGraph • llama3.2:3b</span>
+              <h2 className="card-title" style={{ marginTop: "0.75rem", fontSize: "1.2rem" }}>
+                Multi-Agent RCA Investigation
+              </h2>
+              <p className="small muted" style={{ marginTop: "0.35rem" }}>
+                {investigating} investigation{investigating === 1 ? "" : "s"} actively inspecting logs, metrics &amp; traces
+                behind Critic verification.
+              </p>
+            </div>
+            <Link to="/investigations" className="bento-cta-white">
+              <Bot size={16} />
+              <span>Open Investigations</span>
             </Link>
           </div>
-          {incidentsQuery.isLoading ? (
-            <LoadingState />
-          ) : incidents.length === 0 ? (
-            <EmptyState message="No active or historical incidents found." />
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Incident</th>
-                    <th>Severity</th>
-                    <th>Status</th>
-                    <th>Service</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {incidents.slice(0, 6).map((inc) => (
-                    <tr key={inc.id}>
-                      <td>
-                        <Link to={`/incidents/${inc.id}`} className="mono">
-                          {inc.incident_number}
-                        </Link>
-                        <div className="small muted">{inc.title}</div>
-                      </td>
-                      <td>
-                        <StatusBadge value={inc.severity} />
-                      </td>
-                      <td>
-                        <StatusBadge value={inc.status} />
-                      </td>
-                      <td className="mono">{inc.primary_service}</td>
+        </div>
+
+        {/* Middle Column: Dark Slate Recent Incidents + Signature Square Matrix & Trend */}
+        <div className="bento-col">
+          <div className="card" style={{ flex: 1 }}>
+            <div className="card-header">
+              <h2 className="card-title">Recent Incidents</h2>
+              <Link to="/incidents" className="btn" style={{ padding: "0.28rem 0.72rem", fontSize: "0.76rem" }}>
+                View All
+              </Link>
+            </div>
+            {incidentsQuery.isLoading ? (
+              <LoadingState />
+            ) : incidents.length === 0 ? (
+              <EmptyState message="No active or historical incidents found." />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Incident</th>
+                      <th>Severity</th>
+                      <th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {incidents.slice(0, 5).map((inc) => (
+                      <tr key={inc.id}>
+                        <td>
+                          <Link to={`/incidents/${inc.id}`} className="mono">
+                            {inc.incident_number}
+                          </Link>
+                          <div className="small muted">{inc.primary_service}</div>
+                        </td>
+                        <td>
+                          <StatusBadge value={inc.severity} />
+                        </td>
+                        <td>
+                          <StatusBadge value={inc.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-header" style={{ marginBottom: "0.55rem" }}>
+              <div>
+                <h2 className="card-title">System Integrity Grid</h2>
+                <div className="small muted">
+                  {healthRatioPct === null ? "Probing components..." : `${healthRatioPct}% components healthy`} •{" "}
+                  {signalsQuery.data?.total ?? 0} buffered signals
+                </div>
+              </div>
+              <span className="badge badge-info">Live</span>
             </div>
-          )}
+            <div className="bento-matrix-grid" aria-label="Component and Incident Status Matrix">
+              {matrixCells.map((cell) => (
+                <div key={cell.key} className={`bento-matrix-cell ${cell.tone}`} title={cell.title} />
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Platform &amp; Telemetry Activity</h2>
-            <Link to="/platform" className="small">
-              Health Matrix →
+        {/* Right Column: Executive Control Plane Bento Panel + UTC Trend */}
+        <div className="bento-col">
+          <div className="card stack" style={{ flex: 1, justifyContent: "space-between" }}>
+            <div className="stack">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <span className="bento-pill-tag">Autonomous Governance</span>
+                <Link to="/platform" className="small">
+                  Health Matrix →
+                </Link>
+              </div>
+
+              <div className="bento-glass-panel">
+                <div style={{ fontSize: "1.15rem", fontWeight: 700, marginBottom: "0.25rem" }}>
+                  Detection → Investigation → Recovery
+                </div>
+                <p className="small muted">
+                  {platformQuery.data?.isolation_note ?? "Ollama unavailability never blocks telemetry or detection."}
+                </p>
+
+                <div className="kpi-grid" style={{ gridTemplateColumns: "1fr 1fr", marginTop: "0.85rem", gap: "0.65rem" }}>
+                  <div>
+                    <div className="kpi-label">Active Incidents</div>
+                    <div className="kpi-value" style={{ fontSize: "1.35rem" }}>
+                      {incidentsQuery.isLoading ? "—" : activeCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="kpi-label">Awaiting Ack</div>
+                    <div className="kpi-value" style={{ fontSize: "1.35rem" }}>
+                      {incidentsQuery.isLoading ? "—" : awaitingAck}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="kpi-label">Under Investigation</div>
+                    <div className="kpi-value" style={{ fontSize: "1.35rem" }}>
+                      {incidentsQuery.isLoading ? "—" : investigating}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="kpi-label">Remediations Awaiting Approval</div>
+                    <div className="kpi-value" style={{ fontSize: "1.35rem" }}>
+                      {!principal ? "Auth Req" : (remediationStatsQuery.data?.by_status?.AWAITING_APPROVAL ?? 0)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="kpi-label">Recovery Verified</div>
+                    <div className="kpi-value" style={{ fontSize: "1.35rem" }}>
+                      {!principal ? "Auth Req" : (recoveryStatsQuery.data?.by_status?.RECOVERED ?? 0)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="card-header" style={{ marginBottom: "0.45rem" }}>
+                  <h2 className="card-title">Incident Trend (UTC Buckets)</h2>
+                  <span className="small muted">Real timestamps</span>
+                </div>
+                {incidentsQuery.isLoading ? (
+                  <LoadingState />
+                ) : trendChartData.length === 0 ? (
+                  <EmptyState message="No incidents recorded in the selected time range." />
+                ) : (
+                  <div style={{ width: "100%", height: 140 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={trendChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
+                        <XAxis dataKey="bucket" stroke="#cfd1d6" fontSize={10} tickLine={false} axisLine={false} />
+                        <YAxis stroke="#cfd1d6" fontSize={10} allowDecimals={false} tickLine={false} axisLine={false} />
+                        <Tooltip
+                          contentStyle={{ background: "#1e1f23", color: "#fff", borderRadius: 12, border: "none" }}
+                        />
+                        <Bar dataKey="count" fill="#6ab796" radius={[6, 6, 6, 6]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <Link to="/remediations" className="bento-cta-white">
+              <ShieldCheck size={16} />
+              <span>Review Remediations &amp; RBAC</span>
             </Link>
           </div>
-          {platformQuery.isLoading ? (
-            <LoadingState />
-          ) : platformQuery.data ? (
-            <div className="stack">
-              <div className="small muted">{platformQuery.data.isolation_note}</div>
-              <div className="grid-2" style={{ gap: "0.5rem" }}>
-                {platformQuery.data.components.slice(0, 8).map((c) => (
+
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">Platform &amp; Telemetry Activity</h2>
+              <span className="small muted">Real-time probe status</span>
+            </div>
+            {platformQuery.isLoading ? (
+              <LoadingState />
+            ) : platformQuery.data ? (
+              <div className="grid-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.45rem" }}>
+                {platformQuery.data.components.slice(0, 6).map((c) => (
                   <div
                     key={c.component}
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      padding: "0.45rem 0.6rem",
-                      background: "#070c17",
-                      borderRadius: "0.4rem",
-                      border: "1px solid #1e293b",
+                      padding: "0.45rem 0.65rem",
+                      background: "rgba(31, 32, 36, 0.72)",
+                      borderRadius: "0.75rem",
+                      border: "1px solid rgba(255,255,255,0.08)",
                     }}
                   >
                     <span className="small">{c.component}</span>
@@ -310,14 +430,10 @@ export function OverviewPage() {
                   </div>
                 ))}
               </div>
-              <div className="divider" />
-              <div className="small">
-                <strong>Recent Detection Signals:</strong> {signalsQuery.data?.total ?? 0} total in buffer
-              </div>
-            </div>
-          ) : (
-            <EmptyState message="Platform health snapshot unavailable." />
-          )}
+            ) : (
+              <EmptyState message="Platform health snapshot unavailable." />
+            )}
+          </div>
         </div>
       </section>
     </div>

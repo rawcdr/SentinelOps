@@ -115,7 +115,16 @@ class IncidentService:
         self._last_incident_seq: int = 0
 
     def _allocate_next_incident_number(self, session: Session, bump: int = 0) -> str:
-        """Allocate a monotonic sequential incident number safely across concurrent threads."""
+        """Allocate a sequential incident number via PostgreSQL SEQUENCE or thread-safe SQLite guard."""
+        bind = session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            try:
+                with session.begin_nested():
+                    seq_val = session.scalar(text("SELECT nextval('incident_number_seq')"))
+                if seq_val is not None:
+                    return f"INC-{int(seq_val):06d}"
+            except SQLAlchemyError:
+                pass
         with self._seq_lock:
             latest = self.repo.next_incident_number(session)
             try:

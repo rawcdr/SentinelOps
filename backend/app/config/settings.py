@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -96,14 +97,21 @@ class Settings(BaseSettings):
     )
     nats_incidents_dlq_stream_name: str = Field(default="SENTINELOPS_INCIDENTS_DLQ")
 
-    # Phase 05: Multi-Agent Investigation & RCA (LangGraph + Shared Ollama)
+    # Phase 05: Multi-Agent Investigation & RCA (LangGraph + Shared Ollama + Advisory RAG)
     ollama_timeout_s: float = Field(default=30.0, gt=0.5, le=300.0)
     ollama_num_predict: int = Field(default=640, ge=128, le=4096)
     investigation_max_retries: int = Field(default=2, ge=0, le=5)
     investigation_max_critic_loops: int = Field(default=1, ge=0, le=3)
     investigation_max_tool_results: int = Field(default=50, ge=5, le=200)
+    investigation_max_concurrent_workers: int = Field(default=1, ge=1, le=8)
+    rag_enabled: bool = Field(default=True, description="Enable advisory resolved-incident RAG lookup tool.")
+    qdrant_url: str | None = Field(
+        default=None,
+        description="Optional Qdrant HTTP URL (e.g. http://127.0.0.1:6333); uses local TF-IDF store when unset.",
+    )
+    qdrant_collection: str = Field(default="sentinelops_incidents")
 
-    # Phase 06: Remediation Governance Authentication & RBAC (server-side identity & role mapping)
+    # Phase 06: Remediation Governance Authentication, Enterprise JWT/OIDC RBAC & Adapters
     remediation_auth_tokens: dict[str, dict[str, str]] = Field(
         default_factory=dict,
         description=(
@@ -114,6 +122,38 @@ class Settings(BaseSettings):
     remediation_token_secret: str | None = Field(
         default=None,
         description="Optional server-side HMAC-SHA256 secret for verifying signed local-dev bearer tokens.",
+    )
+    jwt_hs256_secret: str | None = Field(
+        default=None,
+        description="Optional HS256 JWT signing secret for standard RFC 7519 Bearer authentication.",
+    )
+    oidc_issuer: str | None = Field(default=None, description="Expected OIDC 'iss' claim when verifying JWTs.")
+    oidc_audience: str | None = Field(default=None, description="Expected OIDC 'aud' claim when verifying JWTs.")
+    oidc_jwks_url: str | None = Field(
+        default=None,
+        description="Optional OIDC JWKS endpoint for verifying RS256 asymmetric JWT signatures.",
+    )
+    oidc_static_jwks: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional static JWKS dictionary {'keys': [...]} for pinned offline RS256 verification.",
+    )
+    jwt_role_claim: str = Field(default="role", description="Trusted JWT claim holding remediation role or role list.")
+    remediation_adapter_mode: Literal["simulated", "kubernetes", "docker"] = Field(
+        default="simulated",
+        description="Execution backend for remediation plans ('simulated' safe default).",
+    )
+    remediation_allowed_namespaces: list[str] = Field(
+        default_factory=lambda: ["default", "sentinelops-staging"],
+        description="Allowlisted Kubernetes namespaces permitted for KubernetesRemediationAdapter.",
+    )
+    remediation_allowed_services: list[str] = Field(
+        default_factory=list,
+        description="Explicit target-service allowlist for external adapters.",
+    )
+    kubernetes_api_url: str | None = Field(default=None, description="Kubernetes API server base URL.")
+    kubernetes_bearer_token: str | None = Field(default=None, description="Kubernetes ServiceAccount token.")
+    docker_api_url: str | None = Field(
+        default=None, description="Docker Engine HTTP API URL (e.g. http://127.0.0.1:2375)."
     )
 
     # Phase 07: Independent Recovery Verification & Resilience Hardening

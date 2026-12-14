@@ -209,6 +209,20 @@ services:
         limits:
           memory: 128M
 
+  qdrant:
+    image: qdrant/qdrant:v1.12.1
+    container_name: sentinelops-qdrant
+    profiles: ["rag", "full"]
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
 volumes:
   postgres_data:
   nats_data:
@@ -216,3 +230,4 @@ volumes:
   loki_data:
   tempo_data:
   grafana_data:
+  qdrant_data:

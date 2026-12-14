@@ -94,18 +94,22 @@ All categories are evaluated independently using leakage-free grouped splits (`s
 | End-to-End Workflows & Failure Injection | `12 / 12` & `8 / 8` | All fault injections & audit trails verified cleanly |
 | Production Load, Concurrency & Fault Validation | `5,024 ev/s` (`0` drop), `7/7` CONC, `10/10` FINJ | `CONC-03`/`CONC-05` races fixed; `6/6` app test SLOs (`17.0 ms` API p95); `0` safety violations |
 | Command Center Dashboard (`Vitest` + Playwright + Vite) | `4 / 4` tests, `9 / 9` routes | `0` console/RBAC errors, `226.9 kB` gzip bundle |
-| Static & Backend Regression Quality Gates | `Ruff` + `MyPy` + `Pytest` | `233` formatted, `213` typed (`0` errors); `68` passed, `10` Docker-gated skipped |
+| Static & Backend Regression Quality Gates | `Ruff` + `MyPy` + `Pytest` | `242` formatted, `215` typed (`0` errors); `81` passed (live PG/NATS/Ollama), `1` OTel-profile skipped |
 
 ### 4. Production Readiness & Future Work
 
-- **Current Status — Ready as V1 Reference & Staging Platform:** Ingestion sustains `5,024 ev/s` (`0` drops), deterministic detection hits `13,460+ ev/s` (`0.27 ms` p95/event), concurrency passes `7/7`, fault injection passes `10/10`, and safety invariants hold at `0` violations across `6/6` application test SLOs.
+- **Current Status — Ready as V1 Reference & Staging Platform:** Ingestion sustains `5,024 ev/s` (`0` drops), deterministic detection hits `13,460+ ev/s` (`0.27 ms` p95/event), concurrency passes `7/7`, fault injection passes `10/10`, safety invariants hold at `0` violations across `6/6` application test SLOs, and `81/82` backend tests pass against live PostgreSQL 16, NATS JetStream, and Ollama (`1` observability-collector test skipped unless `--profile observability` is started).
 
-**Future Work:**
-- **Real Infrastructure Adapters:** Swap `SimulatedInfrastructureAdapter` for guarded Kubernetes / AWS SDK adapters with canary rollback hooks.
-- **Enterprise Auth & Multi-Pod Scaling:** Replace static dev `REMEDIATION_AUTH_TOKENS` with OIDC/JWT RBAC and move `incident_number` allocation to a native PostgreSQL `SEQUENCE`.
-- **Full Stack CI & Soak Runs:** Execute the `10` Docker-gated integration suites (`PostgreSQL`, `NATS JetStream`, `Prometheus/Loki/Tempo/OTel`) and multi-hour load soaks in Linux CI.
-- **Historical Incident RAG (`Qdrant`):** Index past postmortems and resolved incident timelines for retrieval-augmented hypothesis grounding alongside live telemetry.
-- **Model & Threshold Scaling:** Run multi-worker async Ollama/vLLM inference queues (reducing concurrent `~31–32s` single-GPU waits) and tune detection thresholds per live staging service baseline.
+**Completed Platform Upgrades:**
+- **Enterprise Auth & Multi-Pod ID Allocation:** RFC 7519 `HS256`/`RS256` JWKS JWT verification (`app/remediation/auth.py`) and lock-free PostgreSQL `incident_number_seq` migration (`0005_incident_sequence`).
+- **Guarded Infrastructure Adapters:** Allowlisted `KubernetesRemediationAdapter` & `DockerEngineRemediationAdapter` (`app/remediation/infra_adapters.py`) verified via mock transport tests alongside the safe default `SimulatedInfrastructureAdapter`.
+- **Advisory Historical Incident RAG & Priority Queue:** TF-IDF + optional Qdrant HTTP retrieval tool (`search_similar_incidents`, `--profile rag`) plus severity-ordered (`CRITICAL` first) async investigation queuing.
+- **Full-Stack CI:** GitHub Actions `.github/workflows/ci.yml` configured with `postgres:16-alpine`, `nats:2.10-alpine -js`, Alembic migrations, Ruff/MyPy, Pytest, Vitest, and Vite production build.
+
+**Remaining Future Work (External Infra / Hardware Dependent):**
+- **Live Cluster & OIDC Tenant Cutover:** Wire a live Okta/Keycloak JWKS tenant and validate `KubernetesRemediationAdapter` canary rollouts against a live staging Kubernetes cluster.
+- **Multi-GPU LLM Inference Scaling:** Move from single-GPU (`RTX 3050 4GB`) serialized execution to multi-worker vLLM/Ollama routing for parallel low-latency triage.
+- **Multi-Hour Staging Soak & Per-Service Calibration:** Run multi-hour Compose `--profile full` soak tests and calibrate thresholds per live staging service baseline.
 
 ---
 

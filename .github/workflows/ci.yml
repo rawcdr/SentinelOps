@@ -8,27 +8,58 @@ on:
 
 jobs:
   backend:
-    name: Backend Lint, Typecheck & Test
+    name: Backend Lint, Typecheck & Full-Stack Test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sentinelops
+          POSTGRES_PASSWORD: sentinelops
+          POSTGRES_DB: sentinelops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://sentinelops:sentinelops@127.0.0.1:5432/sentinelops
+      NATS_URL: nats://127.0.0.1:4222
+      NATS_ENABLED: "true"
+      OLLAMA_BASE_URL: http://127.0.0.1:11434
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+      - name: Start NATS JetStream service container
+        run: |
+          docker run -d --name sentinelops-ci-nats -p 4222:4222 -p 8222:8222 nats:2.10-alpine -js -m 8222
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8222/jsz >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
       - name: Install backend dependencies
         run: uv sync --frozen
-      - name: Ruff check
-        run: uv run ruff check .
-      - name: MyPy check
+      - name: Run database migrations
+        run: uv run alembic upgrade head
+      - name: Ruff format & lint check
+        run: uv run ruff format --check . && uv run ruff check .
+      - name: MyPy strict check
         run: uv run mypy app
-      - name: Pytest
+      - name: Pytest suite
         run: uv run pytest -v
 
   frontend:
-    name: Frontend Build
+    name: Frontend Test & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,5 +73,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Run Vitest unit tests
+        run: npm test
       - name: Typecheck and build
         run: npm run build

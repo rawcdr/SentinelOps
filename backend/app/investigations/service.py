@@ -1,6 +1,8 @@
 """Investigation Service orchestrating LangGraph runs, checkpoints, and observability."""
 
 import asyncio
+import heapq
+import itertools
 import threading
 import time
 import uuid
@@ -67,6 +69,9 @@ class InvestigationNotFoundError(LookupError):
     """Raised when an investigation ID cannot be found."""
 
 
+_SEVERITY_PRIORITY = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
 class InvestigationService:
     """Lifecycle manager for multi-agent LangGraph investigations bound to PostgreSQL."""
 
@@ -93,6 +98,48 @@ class InvestigationService:
         self._cancelled: set[str] = set()
         self._incident_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._incident_locks_guard = threading.Lock()
+        self._max_workers = max(1, int(getattr(settings, "investigation_max_concurrent_workers", 1)))
+        self._active_workers = 0
+        self._queue_cond = threading.Condition()
+        self._pending_heap: list[tuple[int, int, str]] = []
+        self._seq_counter = itertools.count()
+        self.dispatch_history: list[str] = []
+
+    def pending_queue_depth(self) -> int:
+        """Return count of investigations currently waiting for an execution slot."""
+        with self._queue_cond:
+            return len(self._pending_heap)
+
+    def _run_with_priority_slot(
+        self,
+        investigation_id: str,
+        *,
+        severity: str = "MEDIUM",
+        focus_notes: str | None = None,
+        resume_from_checkpoint: bool = False,
+    ) -> InvestigationDetail:
+        prio = _SEVERITY_PRIORITY.get(severity.upper(), 2)
+        seq = next(self._seq_counter)
+        with self._queue_cond:
+            heapq.heappush(self._pending_heap, (prio, seq, investigation_id))
+            while True:
+                is_head = bool(self._pending_heap and self._pending_heap[0][2] == investigation_id)
+                if is_head and self._active_workers < self._max_workers:
+                    heapq.heappop(self._pending_heap)
+                    self._active_workers += 1
+                    self.dispatch_history.append(investigation_id)
+                    break
+                self._queue_cond.wait()
+        try:
+            return self.execute_investigation_sync(
+                investigation_id,
+                focus_notes=focus_notes,
+                resume_from_checkpoint=resume_from_checkpoint,
+            )
+        finally:
+            with self._queue_cond:
+                self._active_workers = max(0, self._active_workers - 1)
+                self._queue_cond.notify_all()
 
     def _get_incident_lock(self, incident_id: str) -> threading.Lock:
         with self._incident_locks_guard:
@@ -159,9 +206,12 @@ class InvestigationService:
             return InvestigationSummary.model_validate(rec)
 
     async def launch_investigation(self, req: InvestigationCreateRequest) -> InvestigationSummary:
-        """Create investigation record and start non-blocking background LangGraph execution."""
+        """Create investigation record and schedule priority-ordered background execution."""
         summary = self.start_investigation_record(req)
-        task = asyncio.create_task(self.run_investigation_async(summary.id, focus_notes=req.focus_notes))
+        severity = self.incident_service.get_incident_detail(summary.incident_id).severity
+        task = asyncio.create_task(
+            self.run_investigation_async(summary.id, focus_notes=req.focus_notes, severity=severity)
+        )
         self._tasks[summary.id] = task
         task.add_done_callback(lambda _t: self._clear_task(summary.id))
         return summary
@@ -328,9 +378,18 @@ class InvestigationService:
         return self.get_investigation(investigation_id)
 
     async def run_investigation_async(
-        self, investigation_id: str, *, focus_notes: str | None = None
+        self,
+        investigation_id: str,
+        *,
+        focus_notes: str | None = None,
+        severity: str = "MEDIUM",
     ) -> InvestigationDetail:
-        return await asyncio.to_thread(self.execute_investigation_sync, investigation_id, focus_notes=focus_notes)
+        return await asyncio.to_thread(
+            self._run_with_priority_slot,
+            investigation_id,
+            severity=severity,
+            focus_notes=focus_notes,
+        )
 
     async def resume_investigation(self, investigation_id: str) -> InvestigationSummary:
         self.get_investigation(investigation_id)

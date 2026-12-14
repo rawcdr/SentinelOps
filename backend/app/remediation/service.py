@@ -23,7 +23,8 @@ from app.database.session import transaction_scope
 from app.incidents.incident_service import IncidentService
 from app.incidents.repository import IncidentRepository
 from app.investigations.models import InvestigationRecord
-from app.remediation.adapter import AdapterExecutionOutcome, SimulatedInfrastructureAdapter
+from app.remediation.adapter import AdapterExecutionOutcome
+from app.remediation.infra_adapters import RemediationAdapterProtocol, build_remediation_adapter
 from app.remediation.models import (
     RemediationApprovalRecord,
     RemediationAuditEventRecord,
@@ -158,13 +159,13 @@ class RemediationService:
         incident_service: IncidentService,
         registry: ActionRegistry | None = None,
         policy_engine: DeterministicPolicyEngine | None = None,
-        adapter: SimulatedInfrastructureAdapter | None = None,
+        adapter: RemediationAdapterProtocol | None = None,
     ) -> None:
         self.settings = settings
         self.incident_service = incident_service
         self.registry = registry or ActionRegistry()
         self.policy_engine = policy_engine or DeterministicPolicyEngine(self.registry)
-        self.adapter = adapter or SimulatedInfrastructureAdapter()
+        self.adapter: Any = adapter or build_remediation_adapter(settings)
         self._incident_repo = IncidentRepository()
         self.stats = RemediationCounters()
         self._locks: dict[str, threading.Lock] = {}

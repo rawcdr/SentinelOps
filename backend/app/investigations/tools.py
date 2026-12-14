@@ -14,6 +14,7 @@ from app.incidents.models import EvidenceRecord, IncidentRecord
 from app.incidents.repository import IncidentNotFoundError
 from app.incidents.service_registry import ServiceNotFoundError
 from app.investigations.models import InvestigationRecord
+from app.investigations.rag import IncidentKnowledgeBase
 
 TOOL_LATENCY_SECONDS = Histogram(
     "sentinelops_investigation_tool_call_seconds",
@@ -38,9 +39,21 @@ def sanitize_untrusted_text(text: str, *, max_len: int = 500) -> str:
 class InvestigationToolBelt:
     """Typed, read-only toolset grounded in real Phase 04 & historical incident records."""
 
-    def __init__(self, incident_service: IncidentService, *, max_results: int = 50) -> None:
+    def __init__(
+        self,
+        incident_service: IncidentService,
+        *,
+        max_results: int = 50,
+        knowledge_base: IncidentKnowledgeBase | None = None,
+    ) -> None:
         self.incident_service = incident_service
         self.max_results = max(5, min(max_results, 100))
+        settings = incident_service.settings
+        self.knowledge_base = knowledge_base or IncidentKnowledgeBase(
+            incident_service.session_factory,
+            qdrant_url=settings.qdrant_url if settings.rag_enabled else None,
+            qdrant_collection=settings.qdrant_collection,
+        )
 
     def invoke(
         self,
@@ -342,3 +355,27 @@ class InvestigationToolBelt:
                     }
                 )
         return {"available": True, "count": len(enriched), "items": enriched}
+
+    def search_similar_incidents(
+        self,
+        incident_id: str,
+        *,
+        query_text: str = "",
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        """Search semantically similar historical incidents via local TF-IDF or Qdrant (advisory only)."""
+        try:
+            detail = self.incident_service.get_incident_detail(incident_id)
+            svcs = " ".join(detail.affected_services or [])
+            effective_query = (
+                query_text.strip() or f"{detail.primary_service} {svcs} {detail.title} {detail.description}"
+            )
+            exclude_id = detail.id
+        except IncidentNotFoundError:
+            effective_query = query_text.strip()
+            exclude_id = None
+        return self.knowledge_base.search_similar(
+            query_text=effective_query,
+            exclude_incident_id=exclude_id,
+            limit=limit,
+        )
